@@ -23,6 +23,7 @@ __license__ = "Apache-2.0"
 from dataclasses import dataclass, field
 from typing import Optional
 from ..functions.model import FNMLExecution
+from ..constants.rml import RML_REFERENCE
 
 
 # ---------------------------------------------------------------------------
@@ -38,8 +39,8 @@ class JoinCondition:
     """
     child_value: str
     parent_value: str
-    child_type: str = "http://w3id.org/rml/reference"
-    parent_type: str = "http://w3id.org/rml/reference"
+    child_type: str = RML_REFERENCE
+    parent_type: str = RML_REFERENCE
 
 
 @dataclass(slots=True)
