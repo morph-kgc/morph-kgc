@@ -16,12 +16,14 @@ resolve_params(data, execution, config, decorator_params) -> dict[str, list]
 """
 
 import re
+from urllib.parse import quote
 
 import pandas as pd
+from falcon.uri import encode_value
 
-from ..constants import RML_CONSTANT, RML_TEMPLATE, RML_REFERENCE, RML_EXECUTION
+from ..constants import RML_CONSTANT, RML_TEMPLATE, RML_REFERENCE, RML_EXECUTION, RML_IRI
 from ..constants.functions import GREL_PARAMETER_PREDICATES
-from ..utils import get_references_in_template
+from ..utils import get_references_in_template, resolve_relative_iris
 from .model import FNMLExecution, InputBinding, ValueBinding
 
 # The number of a position: 1, 2, ..., without leading zeros.
@@ -68,7 +70,15 @@ class NumberedParameter(tuple):
         return positions
 
 
-def _expand_template(data: pd.DataFrame, template: str) -> list:
+def _iri_safe(values: pd.Series, config) -> pd.Series:
+    """Percent-encode the values of the references of an IRI template, as term generation does."""
+    safe = getattr(config, "safe_percent_encoding", "")
+    if safe:
+        return values.apply(lambda value: quote(value, safe=safe))
+    return values.apply(encode_value)
+
+
+def _expand_template(data: pd.DataFrame, template: str, iri: bool = False, config=None) -> list:
     """Resolve an rml:template against *data* rows, return list of strings."""
     references = get_references_in_template(template)
     template   = template.replace("\\{", "{").replace("\\}", "}")
@@ -76,7 +86,8 @@ def _expand_template(data: pd.DataFrame, template: str) -> list:
     result = pd.Series([""] * len(data), index=data.index)
     for ref in references:
         parts  = template.split("{" + ref + "}")
-        result = result + parts[0] + data[ref].astype(str)
+        values = data[ref].astype(str)
+        result = result + parts[0] + (_iri_safe(values, config) if iri else values)
         template = ("{" + ref + "}").join(parts[1:])
     if template:
         result = result + template
@@ -86,8 +97,19 @@ def _expand_template(data: pd.DataFrame, template: str) -> list:
 def _resolve_value_binding(
     data: pd.DataFrame,
     vb: ValueBinding,
+    config=None,
 ) -> list:
     """Turn one ValueBinding into a per-row value list (non-EXECUTION types)."""
+    if vb.term_type == RML_IRI:
+        # an input value map is a term map: an IRI one generates IRIs, so the references of its
+        # template are percent-encoded and a relative IRI is resolved against the base IRI
+        if vb.map_type == RML_CONSTANT:
+            values = pd.Series([vb.map_value] * len(data), index=data.index, dtype=object)
+        elif vb.map_type == RML_TEMPLATE:
+            values = pd.Series(_expand_template(data, vb.map_value, iri=True, config=config), index=data.index, dtype=object)
+        else:
+            values = data[vb.map_value].astype(str)
+        return list(resolve_relative_iris(values, getattr(config, "base_iri", "")))
     if vb.map_type == RML_CONSTANT:
         return [vb.map_value] * len(data)
     if vb.map_type == RML_TEMPLATE:
@@ -191,7 +213,7 @@ def resolve_params(
                     value
                     for parameter_iri in positions[position]
                     for value in param_lookup[parameter_iri]
-                ])
+                ], config)
                 for position in sorted(positions)
             ]
             result[kwarg_name] = [tuple(row) for row in zip(*columns)]
@@ -202,12 +224,12 @@ def resolve_params(
             # parameter not provided — skip (function will use its default)
             continue
 
-        result[kwarg_name] = _per_row_values(data, values)
+        result[kwarg_name] = _per_row_values(data, values, config)
 
     return result
 
 
-def _per_row_values(data: pd.DataFrame, values: list[ValueBinding]) -> list:
+def _per_row_values(data: pd.DataFrame, values: list[ValueBinding], config=None) -> list:
     """
     The value of a parameter bound by *values* for each row of *data*: the
     value of its single value binding, or the list of the values of them all.
@@ -220,9 +242,9 @@ def _per_row_values(data: pd.DataFrame, values: list[ValueBinding]) -> list:
     if exec_vbs:
         # Execution result is already a column in data
         per_row = [list(data[vb.map_value]) for vb in exec_vbs]
-        per_row += [_resolve_value_binding(data, vb) for vb in non_exec]
+        per_row += [_resolve_value_binding(data, vb, config) for vb in non_exec]
     else:
-        per_row = [_resolve_value_binding(data, vb) for vb in non_exec]
+        per_row = [_resolve_value_binding(data, vb, config) for vb in non_exec]
 
     if len(per_row) == 1:
         return per_row[0]

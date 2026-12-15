@@ -1,0 +1,102 @@
+prefixes:
+  ex: http://example.com#
+  grel: http://users.ugent.be/~bjdmeest/function/grel.ttl#
+
+mappings:
+  # a condition on the subject: only the red car
+  redCars:
+    sources:
+      - access: cars.csv
+        referenceFormulation: csv
+    s:
+      value: ex:red_car_$(ID)
+      condition:
+        function: grel:string_startsWith
+        parameters:
+          - [grel:valueParameter, $(Color)]
+          - [grel:string_sub, Red]
+    po:
+      - [ex:model, $(Model)]
+
+  cars:
+    sources:
+      - access: cars.csv
+        referenceFormulation: csv
+    s: ex:car_$(ID)
+    po:
+      # conditions on objects without a type: a constant IRI stays an IRI,
+      # a template too, and a reference stays a literal
+      - p: rdf:type
+        o:
+          value: ex:Toyota
+          condition:
+            function: grel:string_startsWith
+            parameters:
+              - [grel:valueParameter, $(Model)]
+              - [grel:string_sub, Toyota]
+      - p: ex:color
+        o:
+          value: ex:color_$(Color)
+          condition:
+            function: grel:string_startsWith
+            parameters:
+              - [grel:valueParameter, $(Model)]
+              - [grel:string_sub, Toyota]
+      - p: ex:model
+        o:
+          value: $(Model)
+          condition:
+            function: grel:string_startsWith
+            parameters:
+              - [grel:valueParameter, $(Model)]
+              - [grel:string_sub, Honda]
+      # two conditions: both must hold, so only the Ford Focus
+      - p: ex:seats
+        o: $(Seats)
+        condition:
+          - function: grel:string_startsWith
+            parameters:
+              - [grel:valueParameter, $(Model)]
+              - [grel:string_sub, Ford]
+          - function: grel:string_endsWith
+            parameters:
+              - [grel:valueParameter, $(Model)]
+              - [grel:string_sub, Focus]
+      # a function-valued object with a condition
+      - p: ex:upperColor
+        o:
+          function: grel:toUpperCase
+          parameters:
+            - [grel:valueParameter, $(Color)]
+          condition:
+            function: grel:string_endsWith
+            parameters:
+              - [grel:valueParameter, $(Model)]
+              - [grel:string_sub, Camaro]
+      # a condition that never holds
+      - p: ex:never
+        o:
+          value: $(Model)
+          condition:
+            function: grel:string_startsWith
+            parameters:
+              - [grel:valueParameter, $(Model)]
+              - [grel:string_sub, Ferrari]
+      # an IRI template is percent-encoded and a relative one gets the base IRI,
+      # as without the condition
+      - p: ex:modelPage
+        o:
+          value: ex:model_$(Model)
+          condition:
+            function: grel:string_startsWith
+            parameters:
+              - [grel:valueParameter, $(Model)]
+              - [grel:string_sub, Toyota]
+      - p: ex:relativeModelPage
+        o:
+          value: model/$(Model)
+          condition:
+            function: grel:string_startsWith
+            parameters:
+              - [grel:valueParameter, $(Model)]
+              - [grel:string_sub, Toyota]
