@@ -30,7 +30,10 @@ def _preprocess(data: pd.DataFrame, rule: RMLRule, references: set[str], config)
         db_url = config.get_db_url(rule.logical_source.config_section_name)
         if db_url.lower().startswith(ORACLE.lower()):
             data = normalize_oracle_identifier_casing(data, references)
-    data = data.map(str)
+    # Every value as a string, a missing one (None, NaN, NA, NaT) as 'nan', which
+    # the default na_values removes. DataFrame.map would turn a nullable integer
+    # column holding a missing value into floats, writing 10 as '10.0'.
+    data = data.astype(object).where(data.notna(), float('nan')).map(str)
     data = remove_null_values_from_dataframe(data, config, references)
     data = data.convert_dtypes(convert_boolean=False)
     data = data.astype(str)

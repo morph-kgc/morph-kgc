@@ -332,4 +332,8 @@ class RelationalAdapter:
                 f"SQL query for mapping rule `{rml_rule.triples_map_id}`: [{sql_query}]"
             )
 
-            return pd.read_sql_query(sql_query, con=conn, coerce_float=False)
+            # Nullable dtypes, so that an integer column holding NULL stays integer
+            # (10, not 10.0).
+            return pd.read_sql_query(
+                sql_query, con=conn, coerce_float=False, dtype_backend="numpy_nullable",
+            )
