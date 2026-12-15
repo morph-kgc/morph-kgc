@@ -200,6 +200,18 @@ def remove_null_values_from_dataframe(data, config, references, column=None):
     return data
 
 
+# an absolute IRI starts with a scheme (RFC 3987)
+_ABSOLUTE_IRI = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def resolve_relative_iris(series, base_iri):
+    """RML-Core: a generated IRI that is relative is resolved against the base IRI, by
+    concatenation (the base IRI of a mapping ends with / or #)."""
+    if not base_iri:
+        return series
+    return series.map(lambda value: value if _ABSOLUTE_IRI.match(value) else base_iri + value)
+
+
 def normalize_hierarchical_data(data):
     """
     This is taken from

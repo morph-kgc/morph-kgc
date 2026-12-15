@@ -31,7 +31,7 @@ from ...constants import (
     XSD_BOOLEAN, XSD_DATETIME, XSD_INTEGER,
 )
 from ...mapping.model import RMLMapping, RMLRule
-from ...utils import get_references_in_template
+from ...utils import get_references_in_template, resolve_relative_iris
 from ...functions import execute_fnml
 
 
@@ -88,18 +88,6 @@ def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
 
 # ── Core term materialisation ─────────────────────────────────────────────────
 
-# an absolute IRI starts with a scheme (RFC 3987)
-_ABSOLUTE_IRI = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-
-
-def _resolve_relative_iris(series: pd.Series, base_iri: str) -> pd.Series:
-    """RML-Core: a generated IRI that is relative is resolved against the base IRI, by
-    concatenation (the base IRI of a mapping ends with / or #)."""
-    if not base_iri:
-        return series
-    return series.map(lambda value: value if _ABSOLUTE_IRI.match(value) else base_iri + value)
-
-
 def _apply_template(
     data: pd.DataFrame,
     template: str,
@@ -139,7 +127,7 @@ def _apply_template(
 
     t = termtype.strip()
     if t == RML_IRI:
-        data[position] = "<" + _resolve_relative_iris(data[position], getattr(config, "base_iri", "")) + ">"
+        data[position] = "<" + resolve_relative_iris(data[position], getattr(config, "base_iri", "")) + ">"
     elif t == RML_BLANK_NODE:
         # The whole label, constant parts of the template included.
         data[position] = "_:" + data[position].map(blank_node_label)

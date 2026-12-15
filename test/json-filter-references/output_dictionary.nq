@@ -1,0 +1,14 @@
+<http://example.com/observation/EPA1/2023> <http://example.com/age> <http://example.com/age/Total> .
+<http://example.com/observation/EPA1/2024> <http://example.com/age> <http://example.com/age/Total> .
+<http://example.com/observation/EPA3/2024> <http://example.com/age> <http://example.com/age/De%2016%20a%2019> .
+<http://example.com/observation/EPA3/2024> <http://example.com/age> <http://example.com/age/De%2020%20a%2024> .
+<http://example.com/serie/EPA1> <http://example.com/age> "Total" .
+<http://example.com/serie/EPA1> <http://example.com/name> "Serie 1" .
+<http://example.com/serie/EPA1> <http://example.com/sex> "Hombres" .
+<http://example.com/serie/EPA1> <http://example.com/totalVariable> "357" .
+<http://example.com/serie/EPA2> <http://example.com/name> "Serie 2" .
+<http://example.com/serie/EPA2> <http://example.com/sex> "Mujeres" .
+<http://example.com/serie/EPA3> <http://example.com/age> "De 16 a 19" .
+<http://example.com/serie/EPA3> <http://example.com/age> "De 20 a 24" .
+<http://example.com/serie/EPA3> <http://example.com/name> "Serie 3" .
+<http://example.com/serie/EPA3> <http://example.com/sex> "Mujeres" .

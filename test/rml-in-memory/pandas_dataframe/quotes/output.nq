@@ -1,0 +1,4 @@
+<http://example.com/film/1> <http://example.com/title> "The \"Big\" Sleep" .
+<http://example.com/film/2> <http://example.com/title> "Metropolis" .
+<http://example.com/film/3> <http://example.com/title> "\"" .
+<http://example.com/film/4> <http://example.com/title> "Rashomon" .

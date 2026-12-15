@@ -497,9 +497,11 @@ def _parse_fnml_value_map(
             nested_execution=nested_execution,
         )
 
+    term_type = mapping_graph.value(value_map, rdflib.URIRef(RML_TERM_TYPE))
     return ValueBinding(
         map_type=map_type,
         map_value=str(map_value),
+        term_type=str(term_type) if term_type is not None else "",
     )
 
 

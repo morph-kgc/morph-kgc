@@ -22,6 +22,9 @@ class ValueBinding:
     map_type:  str   # rml:constant | rml:template | rml:reference | rml:functionExecution
     map_value: str
     nested_execution: Optional["FNMLExecution"] = None
+    # rml:termType of the input value map: the references of an IRI template are
+    # percent-encoded, as in any IRI template
+    term_type: str = ""
 
 
 @dataclass(slots=True)

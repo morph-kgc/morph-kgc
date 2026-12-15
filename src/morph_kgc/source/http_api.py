@@ -19,9 +19,8 @@ from string import Formatter
 from typing import Any
 
 import pandas as pd
-from jsonpath import JSONPath
 from ..http import fetch
-from ..utils import normalize_hierarchical_data
+from .file import explode_filter_references, is_filter_reference, select_json_objects
 
 
 def _load_module_from_path(module_name: str, file_path: str):
@@ -138,25 +137,26 @@ def _fetch_http_api(config, rml_rule, references: set[str], rml_mapping) -> pd.D
     )
 
     try:
-        json_data = json.loads(response.body.decode("utf-8"))
+        # The bytes, so that a UTF-8 BOM is accepted, as in a JSON file.
+        json_data = json.loads(response.body)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(
             f"The HTTP API '{absolute_path}' did not answer with JSON: {exc}."
         ) from exc
 
-    jsonpath_expression = rml_rule.logical_source.iterator + '.('
-    # add top level object of the references to reduce intermediate results (THIS IS NOT STRICTLY NECESSARY)
-    for reference in references:
-        jsonpath_expression += reference.split('.')[0] + ','
-    jsonpath_expression = jsonpath_expression[:-1] + ')'
+    filter_references = [reference for reference in references if is_filter_reference(reference)]
+    plain_references = [reference for reference in references if not is_filter_reference(reference)]
 
-    jsonpath_result = JSONPath(jsonpath_expression).parse(json_data)
+    # select only the top level objects of the references to reduce intermediate results (THIS IS NOT STRICTLY NECESSARY)
+    projections = [reference.split('.')[0] for reference in plain_references]
     # normalize and remove nulls
     json_df = pd.json_normalize([
         json_object
-        for json_object in normalize_hierarchical_data(jsonpath_result)
+        for json_object in select_json_objects(
+            json_data, rml_rule.logical_source.iterator, projections, filter_references
+        )
         if None not in json_object.values()
-           and all(reference.split('.')[0] in json_object for reference in references)
+           and all(reference.split('.')[0] in json_object for reference in plain_references)
     ])
 
     # add columns with null values for those references in the mapping rule that are not present in the data file
@@ -164,7 +164,8 @@ def _fetch_http_api(config, rml_rule, references: set[str], rml_mapping) -> pd.D
     json_df[missing_references_in_df] = None
     json_df.dropna(axis=0, how='any', subset=[r for r in references if r in json_df.columns], inplace=True)
 
-    return json_df
+    return explode_filter_references(json_df, filter_references)
+
 
 class HttpApiAdapter:
     """DataSourceAdapter for HTTP API sources."""

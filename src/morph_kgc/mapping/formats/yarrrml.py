@@ -27,10 +27,6 @@ REFERENCE_FORMULATION_DICT = {
     'shapefile': RML_SHP
 }
 
-# an escaped `$(` is a literal `$(`, anything else within `$(` and `)` is a reference
-YARRRML_REFERENCE = re.compile(r'\\\$\(|\$\(([^)]*)\)')
-# a YARRRML template made up of exactly one reference and nothing else
-YARRRML_SINGLE_REFERENCE = re.compile(r'^\$\(([^)]*)\)$')
 # an external reference, optionally escaped as `$(\_name)`
 YARRRML_EXTERNAL_REFERENCE = re.compile(r'\$\((\\?)_([^)]*)\)')
 
@@ -39,10 +35,11 @@ YARRRML_EXTERNAL_REFERENCE = re.compile(r'\$\((\\?)_([^)]*)\)')
 # out by hand: anything else stays a literal, as YARRRML requires `~iri` to force an IRI.
 WRITTEN_OUT_IRI_SCHEMES = ('http://', 'https://', 'ftp://', 'ftps://')
 
-# idlab-fn function used to only generate a term when a condition holds
-IDLAB_TRUE_CONDITION = 'https://w3id.org/imec/idlab/function#trueCondition'
-IDLAB_STR = 'https://w3id.org/imec/idlab/function#str'
-IDLAB_STR_BOOLEAN = 'https://w3id.org/imec/idlab/function#strBoolean'
+# built-in function used to only generate a term when a condition holds: grel:controls_if gives
+# grel:any_true when grel:bool_b is true, and no term otherwise (#330)
+GREL_CONTROLS_IF = f'{GREL_NAMESPACE}controls_if'
+GREL_BOOL_B = f'{GREL_NAMESPACE}bool_b'
+GREL_ANY_TRUE = f'{GREL_NAMESPACE}any_true'
 
 
 class _PrefixedIRI(str):
@@ -66,18 +63,67 @@ def _escape_rml_template(constant_string):
     return constant_string.replace('\\', '\\\\').replace('{', '\\{').replace('}', '\\}')
 
 
+def _yarrrml_references(yarrrml_template):
+    """
+    The `$(...)` of a YARRRML template, as (start, end, reference) tuples; the
+    reference is None for an escaped `\\$(`, which is the constant string `$(`.
+    A reference ends at the `)` that balances its `(`, so it may hold
+    parentheses, e.g. the JSONPath filter of
+    `$(MetaData[?(@.Variable.Id==357)].Nombre)` or the column of
+    `$(Price (EUR))`. When they do not balance, the first `)` ends it.
+    """
+    # the `)` that balances each `(`, and the first `)` from each position on
+    closing, open_parentheses = {}, []
+    next_closing = [-1] * (len(yarrrml_template) + 1)
+    for i, character in enumerate(yarrrml_template):
+        if character == '(':
+            open_parentheses.append(i)
+        elif character == ')' and open_parentheses:
+            closing[open_parentheses.pop()] = i
+    for i in range(len(yarrrml_template) - 1, -1, -1):
+        next_closing[i] = i if yarrrml_template[i] == ')' else next_closing[i + 1]
+
+    position = 0
+    while True:
+        start = yarrrml_template.find('$(', position)
+        if start < 0:
+            return
+        if start > 0 and yarrrml_template[start - 1] == '\\':
+            yield start - 1, start + 2, None
+            position = start + 2
+            continue
+
+        end = closing.get(start + 1, next_closing[start + 2])
+        if end < 0:
+            # a `$(` that is never closed is constant text
+            position = start + 2
+            continue
+        yield start, end + 1, yarrrml_template[start + 2:end]
+        position = end + 1
+
+
+def _single_reference(yarrrml_template):
+    """The reference of a YARRRML template made up of exactly one reference and nothing else, or None."""
+    references = list(_yarrrml_references(yarrrml_template))
+    if len(references) == 1:
+        start, end, reference = references[0]
+        if start == 0 and end == len(yarrrml_template):
+            return reference
+    return None
+
+
 def _template_to_rml(yarrrml_template):
     rml_template = ''
 
     constant_ini_pos = 0
-    for reference in YARRRML_REFERENCE.finditer(yarrrml_template):
-        rml_template += _escape_rml_template(yarrrml_template[constant_ini_pos:reference.start()])
-        if reference.group(0) == '\\$(':
+    for start, end, reference in _yarrrml_references(yarrrml_template):
+        rml_template += _escape_rml_template(yarrrml_template[constant_ini_pos:start])
+        if reference is None:
             # an escaped `$(` does not start a reference, it is the constant string `$(`
             rml_template += '$('
         else:
-            rml_template += f'{{{reference.group(1)}}}'
-        constant_ini_pos = reference.end()
+            rml_template += f'{{{reference}}}'
+        constant_ini_pos = end
 
     # final constant string
     rml_template += _escape_rml_template(yarrrml_template[constant_ini_pos:])
@@ -87,7 +133,7 @@ def _template_to_rml(yarrrml_template):
 
 def _has_reference(yarrrml_template):
     # escaped `$(` are matched as well, they are constant strings and not references
-    return any(reference.group(0) != '\\$(' for reference in YARRRML_REFERENCE.finditer(yarrrml_template))
+    return any(reference is not None for _, _, reference in _yarrrml_references(yarrrml_template))
 
 
 def _add_source(mapping_graph, source, source_bnode):
@@ -124,11 +170,11 @@ def _add_template(mapping_graph, term_map_bnode, yarrrml_template, constant_is_i
         # YAML gives numbers and booleans their Python type, but a term map value is always a string
         yarrrml_template = str(yarrrml_template)
 
-    single_reference = YARRRML_SINGLE_REFERENCE.match(yarrrml_template)
-    if single_reference:
+    single_reference = _single_reference(yarrrml_template)
+    if single_reference is not None:
         # a YARRRML template may be composed of simply one reference
         # in that case the YARRRML template corresponds to an RML reference
-        mapping_graph.add((term_map_bnode, rdflib.term.URIRef(RML_REFERENCE), rdflib.term.Literal(single_reference.group(1))))
+        mapping_graph.add((term_map_bnode, rdflib.term.URIRef(RML_REFERENCE), rdflib.term.Literal(single_reference)))
     elif _has_reference(yarrrml_template):
         rml_template = _template_to_rml(yarrrml_template)
         mapping_graph.add((term_map_bnode, rdflib.term.URIRef(RML_TEMPLATE), rdflib.term.Literal(rml_template)))
@@ -359,32 +405,55 @@ def _yarrrml_condition_parameters(condition):
             yield parameter[0], parameter[1]
 
 
-def _apply_value_conditions(term_map, value_conditions):
+def _term_type(term_map, position):
     """
-    Wraps a term map in an idlab-fn:trueCondition function for each condition that is not a join,
-    so that the term is only generated when every one of the conditions holds. Conditions are
-    nested, and nesting them gives the conjunction of all of them.
+    The term type that a term map without `type` gives, which has to be written out when its
+    value is wrapped in a function, as a function gives literals: subjects, predicates and graphs
+    give IRIs; objects give literals for a reference, a function, a language or datatype, or a
+    constant that is not an IRI, and IRIs for a template or a constant IRI (`a` included).
     """
+    if position != 'objects':
+        return 'iri'
+    if 'function' in term_map or 'language' in term_map or 'datatype' in term_map:
+        return 'literal'
+    value = term_map['value']
+    if not isinstance(value, str) or _single_reference(value) is not None:
+        return 'literal'
+    if value == 'a' or _has_reference(value) or _is_iri(value):
+        return 'iri'
+    return 'literal'
+
+
+def _apply_value_conditions(term_map, value_conditions, position):
+    """
+    Wraps a term map in a grel:controls_if function for each condition that is not a join, so that
+    the term is only generated when every one of the conditions holds. Conditions are nested, and
+    nesting them gives the conjunction of all of them.
+    """
+    term_type = term_map.get('type', _term_type(term_map, position))
     if 'function' in term_map:
         conditioned_value = {yarrrml_key: term_map[yarrrml_key]
                              for yarrrml_key in ('function', 'parameters') if yarrrml_key in term_map}
+        any_true = {'parameter': GREL_ANY_TRUE, 'value': conditioned_value}
     else:
         conditioned_value = term_map['value']
+        # the value map of the input generates the IRI, percent-encoding a template and resolving
+        # a relative IRI against the base IRI, as the term map would without the condition
+        any_true = {'parameter': GREL_ANY_TRUE, 'value': conditioned_value, 'iri': term_type == 'iri'}
 
     for value_condition in value_conditions:
         conditioned_value = {
-            'function': IDLAB_TRUE_CONDITION,
-            'parameters': [
-                {'parameter': IDLAB_STR, 'value': conditioned_value},
-                {'parameter': IDLAB_STR_BOOLEAN, 'value': value_condition}
-            ]
+            'function': GREL_CONTROLS_IF,
+            'parameters': [any_true, {'parameter': GREL_BOOL_B, 'value': value_condition}]
         }
+        any_true = {'parameter': GREL_ANY_TRUE, 'value': conditioned_value}
 
     # keep the term type, datatype and language of the original term map, replace its value
     conditioned_term_map = {yarrrml_key: yarrrml_value for yarrrml_key, yarrrml_value in term_map.items()
                             if yarrrml_key not in ('condition', 'value', 'function', 'parameters')}
-    if 'type' not in conditioned_term_map:
-        conditioned_term_map['type'] = 'literal'
+    if 'type' not in conditioned_term_map and term_type == 'iri':
+        # a function gives literals, an IRI has to be written out
+        conditioned_term_map['type'] = 'iri'
     conditioned_term_map.update(conditioned_value)
 
     return conditioned_term_map
@@ -394,10 +463,10 @@ def _normalize_conditional_mappings(mappings):
     """
     Normalizes the conditions of the term maps of every mapping. A condition with the `equal`
     function is a join condition and is kept as such (as a list, a join can have several of them).
-    Any other condition restricts when the term is generated, and is turned into an
-    idlab-fn:trueCondition function wrapping the value of the term map.
+    Any other condition restricts when the term is generated, and is turned into a
+    grel:controls_if function wrapping the value of the term map.
     """
-    for mapping_value in mappings['mappings'].values():
+    for mapping_key, mapping_value in mappings['mappings'].items():
         term_maps = []
         if type(mapping_value.get('subjects')) is dict:
             term_maps.append((mapping_value, 'subjects'))
@@ -425,8 +494,12 @@ def _normalize_conditional_mappings(mappings):
                 else:
                     value_conditions.append(condition)
 
+            if value_conditions and ('mapping' in term_map or 'mappings' in term_map):
+                raise ValueError(f'Found a condition that is not a join (`equal`) on the referencing object map '
+                                 f'of the YARRRML mapping `{mapping_key.split("_-_-_")[0]}`, which only supports '
+                                 f'join conditions.')
             if value_conditions:
-                term_map = _apply_value_conditions(term_map, value_conditions)
+                term_map = _apply_value_conditions(term_map, value_conditions, term_map_key)
             else:
                 term_map = {yarrrml_key: yarrrml_value for yarrrml_key, yarrrml_value in term_map.items()
                             if yarrrml_key != 'condition'}
@@ -703,14 +776,17 @@ def _translate_yarrrml_function_to_rml(mapping_graph, function, term_map):
             else:
                 mapping_graph.add((parameter_bnode, rdflib.term.URIRef(RML_CONSTANT), rdflib.term.URIRef(parameter['parameter'])))
                 mapping_graph = _add_template(mapping_graph, value_bnode, parameter['value'])
+                if parameter.get('iri'):
+                    # the value of a condition on an IRI term map (see _apply_value_conditions)
+                    mapping_graph.add((value_bnode, rdflib.term.URIRef(RML_TERM_TYPE), rdflib.term.URIRef(RML_IRI)))
 
     return mapping_graph
 
 
 def _reference_in_condition(condition_value):
     # the operands of a join condition are references, e.g. `$(id)`
-    single_reference = YARRRML_SINGLE_REFERENCE.match(str(condition_value))
-    return single_reference.group(1) if single_reference else str(condition_value)
+    single_reference = _single_reference(str(condition_value))
+    return single_reference if single_reference is not None else str(condition_value)
 
 
 def _add_join_conditions(mapping_graph, term_map_bnode, conditions):
