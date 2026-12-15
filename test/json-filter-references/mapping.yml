@@ -1,0 +1,11 @@
+prefixes:
+  ex: http://example.com/
+
+mappings:
+  series:
+    sources:
+      - ['test/json-filter-references/series.json~jsonpath', '$[*]']
+    s: http://example.com/serie/$(COD)
+    po:
+      - [ex:name, $(Nombre)]
+      - [ex:age, "$(MetaData[?(@.Variable.Id==357)].Nombre)"]

@@ -107,6 +107,18 @@ def test_subject_graphs_and_predicateobject_graphs_are_combined(tmp_path):
     ('"prefix $(name)"', RML_TEMPLATE, 'prefix {name}'),
     # curly braces are literal characters in YARRRML, they delimit references in RML
     ('"literal with {braces} and $(ref)"', RML_TEMPLATE, 'literal with \\{braces\\} and {ref}'),
+    # a reference may hold balanced parentheses, e.g. a JSONPath filter
+    ('"$(MetaData[?(@.Variable.Id==357)].Nombre)"', RML_REFERENCE, 'MetaData[?(@.Variable.Id==357)].Nombre'),
+    ('"age $(MetaData[?(@.Variable.Id==357)].Nombre) of $(id)"', RML_TEMPLATE,
+     'age {MetaData[?(@.Variable.Id==357)].Nombre} of {id}'),
+    ('"$(MetaData[?(@.x==1 and (@.y==2))].n)"', RML_REFERENCE, 'MetaData[?(@.x==1 and (@.y==2))].n'),
+    ('"$(Price (EUR))"', RML_REFERENCE, 'Price (EUR)'),
+    ('"$(id)(x)"', RML_TEMPLATE, '{id}(x)'),
+    # when the parentheses do not balance, the first `)` ends the reference
+    ('"$(Total (EUR)"', RML_REFERENCE, 'Total (EUR'),
+    ('"label $(f(x) end"', RML_TEMPLATE, 'label {f(x} end'),
+    # an escaped `$(` is a constant string
+    ('"\\\\$(a) and $(b)"', RML_TEMPLATE, '$(a) and {b}'),
 ])
 def test_templates_and_references(tmp_path, yarrrml_object, rml_predicate, rml_object):
     mapping_graph = translate(tmp_path, f'''

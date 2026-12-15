@@ -189,3 +189,39 @@ def test_http_api_rejected_request_is_reported(tmp_path):
                 mapping(tmp_path, server.url, 'Bearer wrong-token'),
                 'number_of_processes=1',
             ))
+
+
+SERIES_MAPPING_TEMPLATE = '''
+@prefix rml: <http://w3id.org/rml/> .
+@prefix htv: <http://www.w3.org/2011/http#> .
+@prefix ex:  <http://example.com/> .
+@base <http://example.com/base/> .
+
+<#SeriesAPI> a htv:Request ;
+    htv:absoluteURI "{url}" ;
+    htv:headers ( [ htv:fieldName "Authorization" ; htv:fieldValue "{token}" ] ) .
+
+<#Series> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source <#SeriesAPI> ;
+        rml:referenceFormulation rml:JSONPath ;
+        rml:iterator "$[*]"
+    ] ;
+    rml:subjectMap [ rml:template "http://example.com/serie/{{COD}}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:age ;
+        rml:objectMap [ rml:reference "MetaData[?(@.Variable.Id==357)].Nombre" ]
+    ] .
+'''
+
+
+def test_http_api_filter_references(tmp_path):
+    """A JSONPath filter reference is evaluated in each record of the response."""
+    mapping_path = tmp_path / 'mapping.ttl'
+    with ApiServer() as server:
+        mapping_path.write_text(SERIES_MAPPING_TEMPLATE.format(url=server.url_of('/series'), token=TOKEN))
+        g_morph = morph_kgc.materialize(config(str(mapping_path), 'number_of_processes=1'))
+
+    expected = Dataset()
+    expected.parse(os.path.join(TEST_DIR, 'output_filter_references.nq'))
+    assert_isomorphic(expected, g_morph)

@@ -27,10 +27,6 @@ REFERENCE_FORMULATION_DICT = {
     'shapefile': RML_SHP
 }
 
-# an escaped `$(` is a literal `$(`, anything else within `$(` and `)` is a reference
-YARRRML_REFERENCE = re.compile(r'\\\$\(|\$\(([^)]*)\)')
-# a YARRRML template made up of exactly one reference and nothing else
-YARRRML_SINGLE_REFERENCE = re.compile(r'^\$\(([^)]*)\)$')
 # an external reference, optionally escaped as `$(\_name)`
 YARRRML_EXTERNAL_REFERENCE = re.compile(r'\$\((\\?)_([^)]*)\)')
 
@@ -66,18 +62,67 @@ def _escape_rml_template(constant_string):
     return constant_string.replace('\\', '\\\\').replace('{', '\\{').replace('}', '\\}')
 
 
+def _yarrrml_references(yarrrml_template):
+    """
+    The `$(...)` of a YARRRML template, as (start, end, reference) tuples; the
+    reference is None for an escaped `\\$(`, which is the constant string `$(`.
+    A reference ends at the `)` that balances its `(`, so it may hold
+    parentheses, e.g. the JSONPath filter of
+    `$(MetaData[?(@.Variable.Id==357)].Nombre)` or the column of
+    `$(Price (EUR))`. When they do not balance, the first `)` ends it.
+    """
+    # the `)` that balances each `(`, and the first `)` from each position on
+    closing, open_parentheses = {}, []
+    next_closing = [-1] * (len(yarrrml_template) + 1)
+    for i, character in enumerate(yarrrml_template):
+        if character == '(':
+            open_parentheses.append(i)
+        elif character == ')' and open_parentheses:
+            closing[open_parentheses.pop()] = i
+    for i in range(len(yarrrml_template) - 1, -1, -1):
+        next_closing[i] = i if yarrrml_template[i] == ')' else next_closing[i + 1]
+
+    position = 0
+    while True:
+        start = yarrrml_template.find('$(', position)
+        if start < 0:
+            return
+        if start > 0 and yarrrml_template[start - 1] == '\\':
+            yield start - 1, start + 2, None
+            position = start + 2
+            continue
+
+        end = closing.get(start + 1, next_closing[start + 2])
+        if end < 0:
+            # a `$(` that is never closed is constant text
+            position = start + 2
+            continue
+        yield start, end + 1, yarrrml_template[start + 2:end]
+        position = end + 1
+
+
+def _single_reference(yarrrml_template):
+    """The reference of a YARRRML template made up of exactly one reference and nothing else, or None."""
+    references = list(_yarrrml_references(yarrrml_template))
+    if len(references) == 1:
+        start, end, reference = references[0]
+        if start == 0 and end == len(yarrrml_template):
+            return reference
+    return None
+
+
 def _template_to_rml(yarrrml_template):
     rml_template = ''
 
     constant_ini_pos = 0
-    for reference in YARRRML_REFERENCE.finditer(yarrrml_template):
-        rml_template += _escape_rml_template(yarrrml_template[constant_ini_pos:reference.start()])
-        if reference.group(0) == '\\$(':
+    for start, end, reference in _yarrrml_references(yarrrml_template):
+        rml_template += _escape_rml_template(yarrrml_template[constant_ini_pos:start])
+        if reference is None:
             # an escaped `$(` does not start a reference, it is the constant string `$(`
             rml_template += '$('
         else:
-            rml_template += f'{{{reference.group(1)}}}'
-        constant_ini_pos = reference.end()
+            rml_template += f'{{{reference}}}'
+        constant_ini_pos = end
 
     # final constant string
     rml_template += _escape_rml_template(yarrrml_template[constant_ini_pos:])
@@ -87,7 +132,7 @@ def _template_to_rml(yarrrml_template):
 
 def _has_reference(yarrrml_template):
     # escaped `$(` are matched as well, they are constant strings and not references
-    return any(reference.group(0) != '\\$(' for reference in YARRRML_REFERENCE.finditer(yarrrml_template))
+    return any(reference is not None for _, _, reference in _yarrrml_references(yarrrml_template))
 
 
 def _add_source(mapping_graph, source, source_bnode):
@@ -124,11 +169,11 @@ def _add_template(mapping_graph, term_map_bnode, yarrrml_template, constant_is_i
         # YAML gives numbers and booleans their Python type, but a term map value is always a string
         yarrrml_template = str(yarrrml_template)
 
-    single_reference = YARRRML_SINGLE_REFERENCE.match(yarrrml_template)
-    if single_reference:
+    single_reference = _single_reference(yarrrml_template)
+    if single_reference is not None:
         # a YARRRML template may be composed of simply one reference
         # in that case the YARRRML template corresponds to an RML reference
-        mapping_graph.add((term_map_bnode, rdflib.term.URIRef(RML_REFERENCE), rdflib.term.Literal(single_reference.group(1))))
+        mapping_graph.add((term_map_bnode, rdflib.term.URIRef(RML_REFERENCE), rdflib.term.Literal(single_reference)))
     elif _has_reference(yarrrml_template):
         rml_template = _template_to_rml(yarrrml_template)
         mapping_graph.add((term_map_bnode, rdflib.term.URIRef(RML_TEMPLATE), rdflib.term.Literal(rml_template)))
@@ -709,8 +754,8 @@ def _translate_yarrrml_function_to_rml(mapping_graph, function, term_map):
 
 def _reference_in_condition(condition_value):
     # the operands of a join condition are references, e.g. `$(id)`
-    single_reference = YARRRML_SINGLE_REFERENCE.match(str(condition_value))
-    return single_reference.group(1) if single_reference else str(condition_value)
+    single_reference = _single_reference(str(condition_value))
+    return single_reference if single_reference is not None else str(condition_value)
 
 
 def _add_join_conditions(mapping_graph, term_map_bnode, conditions):

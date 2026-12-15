@@ -22,9 +22,20 @@ PEOPLE = {
     ]
 }
 
+# The variables of a series are listed in its MetaData, as in the INE API.
+SERIES = [
+    {'COD': 'EPA1', 'MetaData': [{'Variable': {'Id': 357}, 'Nombre': 'Total'},
+                                 {'Variable': {'Id': 18}, 'Nombre': 'Hombres'}]},
+    {'COD': 'EPA2', 'MetaData': [{'Variable': {'Id': 18}, 'Nombre': 'Mujeres'}]},
+    {'COD': 'EPA3', 'MetaData': [{'Variable': {'Id': 357}, 'Nombre': 'De 16 a 19'},
+                                 {'Variable': {'Id': 357}, 'Nombre': 'De 20 a 24'}]},
+]
+
+RESPONSES = {'/people': PEOPLE, '/series': SERIES}
+
 
 class _Handler(BaseHTTPRequestHandler):
-    """Serves /people to requests carrying the expected token."""
+    """Serves /people and /series to requests carrying the expected token."""
 
     # Requests reaching the server, as (path, headers, query parameters).
     requests = []
@@ -36,10 +47,10 @@ class _Handler(BaseHTTPRequestHandler):
 
         if self.headers.get('Authorization') != TOKEN:
             self._respond(401, b'unauthorized', 'text/plain')
-        elif url.path != '/people':
+        elif url.path not in RESPONSES:
             self._respond(404, b'not found', 'text/plain')
         else:
-            self._respond(200, json.dumps(PEOPLE).encode(), 'application/json')
+            self._respond(200, json.dumps(RESPONSES[url.path]).encode(), 'application/json')
 
     def _respond(self, status, body, content_type):
         self.send_response(status)
@@ -73,8 +84,11 @@ class ApiServer:
 
     @property
     def url(self):
+        return self.url_of('/people')
+
+    def url_of(self, path):
         host, port = self._server.server_address
-        return f'http://{host}:{port}/people'
+        return f'http://{host}:{port}{path}'
 
     @property
     def requests(self):
