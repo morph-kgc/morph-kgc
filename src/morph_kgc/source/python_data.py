@@ -16,10 +16,10 @@ import json
 from typing import Any
 
 import pandas as pd
-from jsonpath import JSONPath
-
-from ..utils import normalize_hierarchical_data
-from .file import strip_json_root, alias_json_root_references
+from .file import (
+    alias_json_root_references, explode_filter_references, is_filter_reference,
+    select_json_objects, strip_json_root,
+)
 
 
 def _check_if_json(value: Any) -> bool:
@@ -40,30 +40,28 @@ def _read_inmemory_json(
     # TODO: this method repeats code from _read_json() in source/file.py
     json_data = json.loads(source_value)
 
-    stripped_references = [strip_json_root(reference) for reference in references]
+    filter_references = [reference for reference in references if is_filter_reference(reference)]
+    plain_references = [reference for reference in references if not is_filter_reference(reference)]
+    stripped_references = [strip_json_root(reference) for reference in plain_references]
 
-    jsonpath_expression = rml_rule.logical_source.iterator + '.('
-    # add top level object of the references to reduce intermediate results (THIS IS NOT STRICTLY NECESSARY)
-    for reference in stripped_references:
-        jsonpath_expression += reference + ','
-    jsonpath_expression = jsonpath_expression[:-1] + ')'
-
-    jsonpath_result = JSONPath(jsonpath_expression).parse(json_data)
+    # select only the objects of the references to reduce intermediate results (THIS IS NOT STRICTLY NECESSARY)
     # normalize and remove nulls
     json_df = pd.json_normalize([
         json_object
-        for json_object in normalize_hierarchical_data(jsonpath_result)
+        for json_object in select_json_objects(
+            json_data, rml_rule.logical_source.iterator, stripped_references, filter_references
+        )
         if None not in json_object.values()
            and all(reference.split('.')[0] in json_object for reference in stripped_references)
     ])
-    json_df = alias_json_root_references(json_df, references)
+    json_df = alias_json_root_references(json_df, plain_references)
 
     # add columns with null values for those references in the mapping rule that are not present in the data file
     missing_references_in_df = list(set(references).difference(set(json_df.columns)))
     json_df[missing_references_in_df] = None
     json_df.dropna(axis=0, how='any', inplace=True)
 
-    return json_df
+    return explode_filter_references(json_df, filter_references)
 
 
 class PythonDataAdapter:

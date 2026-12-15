@@ -1,0 +1,11 @@
+[
+  {"COD": "EPA1", "Nombre": "Serie 1", "Periodos": ["2023", "2024"],
+   "MetaData": [{"Variable": {"Id": 357}, "Nombre": "Total"},
+                {"Variable": {"Id": 18},  "Nombre": "Hombres"}]},
+  {"COD": "EPA2", "Nombre": "Serie 2", "Periodos": ["2024"],
+   "MetaData": [{"Variable": {"Id": 18},  "Nombre": "Mujeres"}]},
+  {"COD": "EPA3", "Nombre": "Serie 3", "Periodos": ["2024"],
+   "MetaData": [{"Variable": {"Id": 357}, "Nombre": "De 16 a 19"},
+                {"Variable": {"Id": 357}, "Nombre": "De 20 a 24"},
+                {"Variable": {"Id": 18},  "Nombre": "Mujeres"}]}
+]

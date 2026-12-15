@@ -1,0 +1,45 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+@prefix sd: <https://w3id.org/okn/o/sd#> .
+@base <http://example.com/base/> .
+
+# The INE API: the variables of a series are listed in MetaData, and a filter
+# reference picks the value of one variable in each series.
+<#Series> a rml:TriplesMap ;
+  rml:logicalSource [
+    rml:source [ a sd:DatasetSpecification ; sd:name "series" ] ;
+    rml:referenceFormulation rml:Dictionary ;
+    rml:iterator "$.series[*]"
+  ] ;
+  rml:subjectMap [ rml:template "http://example.com/serie/{COD}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:name ;
+    rml:objectMap [ rml:reference "Nombre" ]
+  ] ;
+  # several values in EPA3, none in EPA2
+  rml:predicateObjectMap [
+    rml:predicate ex:age ;
+    rml:objectMap [ rml:reference "MetaData[?(@.Variable.Id==357)].Nombre" ]
+  ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:sex ;
+    rml:objectMap [ rml:reference "$.MetaData[?(@.Variable.Id==18)].Nombre" ]
+  ] ;
+  # a JSON integer
+  rml:predicateObjectMap [
+    rml:predicate ex:totalVariable ;
+    rml:objectMap [ rml:reference "MetaData[?(@.Nombre=='Total')].Variable.Id" ]
+  ] .
+
+# A filter reference in a template, with a reference of several values.
+<#Observations> a rml:TriplesMap ;
+  rml:logicalSource [
+    rml:source [ a sd:DatasetSpecification ; sd:name "series" ] ;
+    rml:referenceFormulation rml:Dictionary ;
+    rml:iterator "$.series[*]"
+  ] ;
+  rml:subjectMap [ rml:template "http://example.com/observation/{COD}/{Periodos}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:age ;
+    rml:objectMap [ rml:template "http://example.com/age/{MetaData[?(@.Variable.Id==357)].Nombre}" ]
+  ] .

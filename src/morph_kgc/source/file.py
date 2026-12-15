@@ -157,6 +157,71 @@ def alias_json_root_references(json_df: pd.DataFrame, references: list[str]) -> 
     return json_df
 
 
+# ── JSONPath filter references ────────────────────────────────────────────────
+# A reference such as `MetaData[?(@.Variable.Id==357)].Nombre` is evaluated in
+# each record that the iterator selects, as the references of XML sources are,
+# and gives a list of values; a column of lists is then exploded, one row for
+# each value. The other references are flattened as before.
+
+def is_filter_reference(reference: str) -> bool:
+    """Whether a JSONPath reference has a filter expression (`[?(...)]`)."""
+    return '[?(' in reference
+
+
+def _filter_reference_values(record: Any, reference: str) -> list:
+    """The values that a filter reference selects in a record: nested arrays are flattened, objects and nulls left out."""
+    expression = reference if reference.startswith('$') else '$.' + reference
+    values = []
+    pending = list(reversed(JSONPath(expression).parse(record)))
+    while pending:
+        value = pending.pop()
+        if isinstance(value, list):
+            pending.extend(reversed(value))
+        elif value is not None and not isinstance(value, dict):
+            values.append(value)
+    return values
+
+
+def select_json_objects(json_data: Any, iterator: str, projections: list[str], filter_references: list[str]) -> list:
+    """
+    The flattened objects of the records that the iterator selects, holding the
+    fields in `projections`. With filter references, every object also holds,
+    under each filter reference, the list of the values the filter selects in
+    its record, to be exploded with `explode_filter_references`.
+    """
+    if not filter_references:
+        jsonpath_expression = iterator + '.(' + ','.join(projections) + ')'
+        return list(normalize_hierarchical_data(JSONPath(jsonpath_expression).parse(json_data)))
+
+    projection_expression = '$.(' + ','.join(projections) + ')'
+    json_objects = []
+    for record in JSONPath(iterator).parse(json_data):
+        values = {reference: _filter_reference_values(record, reference) for reference in filter_references}
+        if projections:
+            record_objects = normalize_hierarchical_data(JSONPath(projection_expression).parse(record))
+        else:
+            record_objects = [{}]
+        for json_object in record_objects:
+            if isinstance(json_object, dict):
+                json_objects.append({**json_object, **values})
+    return json_objects
+
+
+def explode_filter_references(json_df: pd.DataFrame, filter_references: list[str]) -> pd.DataFrame:
+    """One row for every value of the filter references; a row whose filter selects nothing is removed."""
+    if not filter_references:
+        return json_df
+    for reference in filter_references:
+        json_df = json_df.explode(reference)
+    json_df = json_df.dropna(axis=0, how='any', subset=filter_references).reset_index(drop=True)
+    for reference in filter_references:
+        # JSON integers stay integers, as with the other references
+        inferred = json_df[reference].infer_objects()
+        if pd.api.types.is_integer_dtype(inferred) and not pd.api.types.is_bool_dtype(inferred):
+            json_df[reference] = inferred
+    return json_df
+
+
 def _read_json(rml_rule, references: list[str]) -> pd.DataFrame:
     source = _source_uri(rml_rule)
     iterator = rml_rule.logical_source.iterator
@@ -169,30 +234,27 @@ def _read_json(rml_rule, references: list[str]) -> pd.DataFrame:
         # many Windows tools write, is accepted (#377).
         raw = json.loads(Path(source).read_bytes())
 
-    stripped_references = [strip_json_root(reference) for reference in references]
+    filter_references = [reference for reference in references if is_filter_reference(reference)]
+    plain_references = [reference for reference in references if not is_filter_reference(reference)]
+    stripped_references = [strip_json_root(reference) for reference in plain_references]
 
-    jsonpath_expression = iterator + '.('
-    # add top level object of the references to reduce intermediate results (THIS IS NOT STRICTLY NECESSARY)
-    for reference in stripped_references:
-        jsonpath_expression += reference.split('.')[0] + ','
-    jsonpath_expression = jsonpath_expression[:-1] + ')'
-
-    jsonpath_result = JSONPath(jsonpath_expression).parse(raw)
+    # select only the top level objects of the references to reduce intermediate results (THIS IS NOT STRICTLY NECESSARY)
+    projections = [reference.split('.')[0] for reference in stripped_references]
     # normalize and remove nulls
     json_df = pd.json_normalize([
         json_object
-        for json_object in normalize_hierarchical_data(jsonpath_result)
+        for json_object in select_json_objects(raw, iterator, projections, filter_references)
         if None not in json_object.values()
            and all(reference.split('.')[0] in json_object for reference in stripped_references)
     ])
-    json_df = alias_json_root_references(json_df, references)
+    json_df = alias_json_root_references(json_df, plain_references)
 
     # add columns with null values for those references in the mapping rule that are not present in the data file
     missing_references_in_df = list(set(references).difference(set(json_df.columns)))
     json_df[missing_references_in_df] = None
     json_df.dropna(axis=0, how='any', subset=[r for r in references if r in json_df.columns], inplace=True)
 
-    return json_df
+    return explode_filter_references(json_df, filter_references)
 
 
 def _read_xml(rml_rule, references):
