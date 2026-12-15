@@ -138,7 +138,8 @@ def _fetch_http_api(config, rml_rule, references: set[str], rml_mapping) -> pd.D
     )
 
     try:
-        json_data = json.loads(response.body.decode("utf-8"))
+        # The bytes, so that a UTF-8 BOM is accepted, as in a JSON file.
+        json_data = json.loads(response.body)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(
             f"The HTTP API '{absolute_path}' did not answer with JSON: {exc}."

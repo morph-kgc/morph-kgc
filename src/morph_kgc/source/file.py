@@ -75,21 +75,30 @@ def _read_parquet(rml_rule, references: list[str]) -> pd.DataFrame:
     return pd.read_parquet(_source_uri(rml_rule), columns=references)
 
 
+def _geodataframe_to_dataframe(gdf, references: list[str]) -> pd.DataFrame:
+    """
+    A plain DataFrame of *gdf*, with its geometry as WKT strings when a
+    reference reads it: writing strings into the geometry column of the
+    GeoDataFrame would make it invalid (#377).
+    """
+    import geopandas as gpd
+
+    if isinstance(gdf, gpd.GeoDataFrame) and gdf.geometry.name in references:
+        geometry = gdf.geometry
+        df = pd.DataFrame(gdf.drop(columns=geometry.name))
+        df[geometry.name] = geometry.to_wkt()
+        return df[references]
+    return pd.DataFrame(gdf)[references]
+
+
 def _read_geoparquet(rml_rule, references: list[str]) -> pd.DataFrame:
     import geopandas as gpd
-    gdf = gpd.read_parquet(_source_uri(rml_rule))
-    # geometry column → WKT string so it can be handled as a plain reference
-    if "geometry" in gdf.columns:
-        gdf["geometry"] = gdf["geometry"].apply(lambda g: g.wkt if g else None)
-    return pd.DataFrame(gdf)[references]
+    return _geodataframe_to_dataframe(gpd.read_parquet(_source_uri(rml_rule)), references)
 
 
 def _read_shapefile(rml_rule, references: list[str]) -> pd.DataFrame:
     import geopandas as gpd
-    gdf = gpd.read_file(_source_uri(rml_rule))
-    if "geometry" in gdf.columns:
-        gdf["geometry"] = gdf["geometry"].apply(lambda g: g.wkt if g else None)
-    return pd.DataFrame(gdf)[references]
+    return _geodataframe_to_dataframe(gpd.read_file(_source_uri(rml_rule)), references)
 
 
 def _read_feather(rml_rule, references: list[str]) -> pd.DataFrame:
@@ -154,10 +163,11 @@ def _read_json(rml_rule, references: list[str]) -> pd.DataFrame:
 
     if source.startswith("http://") or source.startswith("https://"):
         with urllib.request.urlopen(source) as r:
-            raw = json.loads(r.read().decode())
+            raw = json.loads(r.read())
     else:
-        with open(source, encoding="utf-8") as f:
-            raw = json.load(f)
+        # Read as bytes, so that the encoding is detected and a UTF-8 BOM, which
+        # many Windows tools write, is accepted (#377).
+        raw = json.loads(Path(source).read_bytes())
 
     stripped_references = [strip_json_root(reference) for reference in references]
 
