@@ -15,7 +15,8 @@ from morph_kgc.mapping.formats.yarrrml import load_yarrrml
 from morph_kgc.constants import (
     RML_CHILD, RML_CONSTANT, RML_DATATYPE_SHORTCUT, RML_GRAPH_MAP, RML_JOIN_CONDITION, RML_LANGUAGE_SHORTCUT,
     RML_LOGICAL_SOURCE, RML_PARENT, RML_PARENT_TRIPLES_MAP, RML_PREDICATE_MAP,
-    RML_REFERENCE, RML_REFERENCE_FORMULATION, RML_SUBJECT_MAP, RML_TEMPLATE, RML_CSV
+    RML_REFERENCE, RML_REFERENCE_FORMULATION, RML_SUBJECT_MAP, RML_TEMPLATE, RML_CSV,
+    RML_TERM_TYPE, RML_IRI, RML_LITERAL, RML_BLANK_NODE
 )
 
 
@@ -478,7 +479,7 @@ def test_inline_function_expands_the_prefixes_of_its_arguments(tmp_path):
     assert rdflib.term.Literal('http://ex.com/color_{Color}') in objects(mapping_graph, RML_TEMPLATE)
 
 
-def test_a_condition_within_an_object_becomes_a_true_condition(tmp_path):
+def test_a_condition_within_an_object_becomes_controls_if(tmp_path):
     mapping_graph = translate(tmp_path, '''
         prefixes: {ex: "http://ex.com/", idlab: "https://w3id.org/imec/idlab/function#"}
         mappings:
@@ -494,9 +495,62 @@ def test_a_condition_within_an_object_becomes_a_true_condition(tmp_path):
                     parameters: [[idlab:str, $(v)], [idlab:otherStr, ""]]
     ''')
 
+    # the built-in grel:controls_if gives its grel:any_true value when grel:bool_b holds (#330)
     constants = objects(mapping_graph, RML_CONSTANT)
-    assert rdflib.term.URIRef('https://w3id.org/imec/idlab/function#trueCondition') in constants
+    assert rdflib.term.URIRef(f'{GREL}controls_if') in constants
+    assert rdflib.term.URIRef(f'{GREL}any_true') in constants
+    assert rdflib.term.URIRef(f'{GREL}bool_b') in constants
     assert rdflib.term.URIRef('https://w3id.org/imec/idlab/function#notEqual') in constants
+
+
+@pytest.mark.parametrize('yarrrml_term_map, rml_term_type', [
+    # a function gives literals, so a term map that gives IRIs without the condition says so
+    ('s: {value: ex:$(id), condition: CONDITION}\n            po: [[ex:p, $(v)]]', RML_IRI),
+    ('s: ex:$(id)\n            po: [{p: {value: ex:p, condition: CONDITION}, o: $(v)}]', RML_IRI),
+    ('s: ex:$(id)\n            po: [{p: ex:p, o: {value: ex:Type, condition: CONDITION}}]', RML_IRI),
+    ('s: ex:$(id)\n            po: [{p: ex:p, o: {value: ex:v_$(v), condition: CONDITION}}]', RML_IRI),
+    ('s: ex:$(id)\n            po: [{p: ex:p, o: {value: a, condition: CONDITION}}]', RML_IRI),
+    ('s: ex:$(id)\n            po: [{p: ex:p, o: {value: $(v), type: iri, condition: CONDITION}}]', RML_IRI),
+    ('s: {value: $(id), type: blanknode, condition: CONDITION}\n            po: [[ex:p, $(v)]]', RML_BLANK_NODE),
+    # and a term map that gives literals keeps the default of a function
+    ('s: ex:$(id)\n            po: [{p: ex:p, o: {value: $(v), condition: CONDITION}}]', None),
+    ('s: ex:$(id)\n            po: [{p: ex:p, o: {value: some text, condition: CONDITION}}]', None),
+    ('s: ex:$(id)\n            po: [{p: ex:p, o: {value: v $(v), language: en, condition: CONDITION}}]', None),
+])
+def test_a_conditioned_term_map_keeps_its_term_type(tmp_path, yarrrml_term_map, rml_term_type):
+    condition = '{function: grel:string_startsWith, parameters: [[grel:valueParameter, $(v)], [grel:string_sub, x]]}'
+    mapping_graph = translate(tmp_path, f'''
+        prefixes: {{ex: "http://ex.com/", grel: "{GREL}"}}
+        mappings:
+          m1:
+            sources: [['d.csv~csv']]
+            {yarrrml_term_map.replace('CONDITION', condition)}
+    ''')
+
+    # only the conditioned term map, and the value map of a template it wraps, have a term type
+    expected = {rdflib.term.URIRef(rml_term_type)} if rml_term_type else set()
+    assert objects(mapping_graph, RML_TERM_TYPE) == expected
+
+
+def test_a_condition_on_a_referencing_object_map_is_reported(tmp_path):
+    with pytest.raises(ValueError, match='only supports join conditions'):
+        translate(tmp_path, f'''
+            prefixes: {{ex: "http://ex.com/", grel: "{GREL}"}}
+            mappings:
+              m1:
+                sources: [['d.csv~csv']]
+                s: ex:$(id)
+                po:
+                  - p: ex:p
+                    o:
+                      mapping: m2
+                      condition:
+                        function: grel:string_startsWith
+                        parameters: [[grel:valueParameter, $(v)], [grel:string_sub, x]]
+              m2:
+                sources: [['d.csv~csv']]
+                s: ex:$(id)
+        ''')
 
 
 ####################################################################################

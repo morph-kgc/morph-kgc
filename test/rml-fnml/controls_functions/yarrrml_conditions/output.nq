@@ -1,0 +1,8 @@
+<http://example.com#red_car_1> <http://example.com#model> "Toyota Corolla" .
+<http://example.com#car_1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com#Toyota> .
+<http://example.com#car_1> <http://example.com#color> <http://example.com#color_Red> .
+<http://example.com#car_2> <http://example.com#model> "Honda Civic" .
+<http://example.com#car_3> <http://example.com#seats> "4" .
+<http://example.com#car_4> <http://example.com#upperColor> "BLACK" .
+<http://example.com#car_1> <http://example.com#modelPage> <http://example.com#model_Toyota%20Corolla> .
+<http://example.com#car_1> <http://example.com#relativeModelPage> <http://example.com/base/model/Toyota%20Corolla> .
