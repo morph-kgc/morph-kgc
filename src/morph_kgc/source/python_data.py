@@ -83,11 +83,14 @@ class PythonDataAdapter:
 
         # format could also be done checking reference formulations
         if isinstance(source_val, pd.DataFrame):
-            # Sanitize string columns: strip stray quotes from string values
+            # A string value wrapped in double quotes is read without them;
+            # quotes inside a value are kept (#381).
             df = source_val.copy()
             for col in df.select_dtypes(include=["object", "string"]).columns:
                 df[col] = df[col].apply(
-                    lambda x: x.replace('"', "") if isinstance(x, str) else x
+                    lambda x: x[1:-1]
+                    if isinstance(x, str) and len(x) >= 2 and x.startswith('"') and x.endswith('"')
+                    else x
                 )
             return df[refs]
         elif isinstance(source_val, list):

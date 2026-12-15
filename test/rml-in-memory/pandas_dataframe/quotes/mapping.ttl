@@ -1,0 +1,17 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+@prefix sd: <https://w3id.org/okn/o/sd#> .
+
+@base <http://example.com/base/> .
+
+<#FilmMapping>
+    a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source [ a sd:DatasetSpecification ; sd:name "films" ] ;
+        rml:referenceFormulation rml:DataFrame
+    ] ;
+    rml:subjectMap [ rml:template "http://example.com/film/{id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:title ;
+        rml:objectMap [ rml:reference "title" ]
+    ] .
