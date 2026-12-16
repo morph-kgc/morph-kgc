@@ -222,17 +222,47 @@ def explode_filter_references(json_df: pd.DataFrame, filter_references: list[str
     return json_df
 
 
-def _read_json(rml_rule, references: list[str]) -> pd.DataFrame:
+def load_json_source(rml_rule) -> Any:
+    """The parsed JSON document of the logical source of *rml_rule*."""
     source = _source_uri(rml_rule)
-    iterator = rml_rule.logical_source.iterator
 
     if source.startswith("http://") or source.startswith("https://"):
         with urllib.request.urlopen(source) as r:
-            raw = json.loads(r.read())
-    else:
-        # Read as bytes, so that the encoding is detected and a UTF-8 BOM, which
-        # many Windows tools write, is accepted (#377).
-        raw = json.loads(Path(source).read_bytes())
+            return json.loads(r.read())
+    # Read as bytes, so that the encoding is detected and a UTF-8 BOM, which
+    # many Windows tools write, is accepted (#377).
+    return json.loads(Path(source).read_bytes())
+
+
+def json_reference_values(records: list, reference: str) -> list:
+    """
+    The values that *reference* reads in *records* (those the iterator
+    selects) when `_read_json` reads it alone, to tell their types: an array
+    gives one value per element, and so does a filter. A plain reference also
+    gives None, or an object, for a record that holds its first key but not a
+    value at its path: `_read_json` then gets a missing value in the column,
+    which turns JSON integers into floats.
+    """
+    if is_filter_reference(reference):
+        return [value for record in records for value in _filter_reference_values(record, reference)]
+    path = strip_json_root(reference).split('.')
+    values = []
+    for record in records:
+        if not isinstance(record, dict) or record.get(path[0]) is None:
+            continue
+        for json_object in normalize_hierarchical_data({path[0]: record[path[0]]}):
+            if json_object[path[0]] is None:
+                continue  # left out by `_read_json`, like a null first key
+            value = json_object
+            for key in path:
+                value = value.get(key) if isinstance(value, dict) else None
+            values.append(value)
+    return values
+
+
+def _read_json(rml_rule, references: list[str]) -> pd.DataFrame:
+    raw = load_json_source(rml_rule)
+    iterator = rml_rule.logical_source.iterator
 
     filter_references = [reference for reference in references if is_filter_reference(reference)]
     plain_references = [reference for reference in references if not is_filter_reference(reference)]

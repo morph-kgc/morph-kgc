@@ -35,6 +35,7 @@ from ...constants import (
     FNML_VALUE_SHORTCUT,       RML_VALUE_SHORTCUT,
     RML_RELATIVE_PATH_SOURCE_CLASS, RML_FILE_PATH_CLASS,
     RML_PATH, RML_ROOT, RML_CURRENT_WORKING_DIRECTORY, RML_MAPPING_DIRECTORY,
+    RML_LEGACY_NAMESPACE, R2RML_NAMESPACE,
 )
 from ...utils import replace_predicates_in_graph
 
@@ -78,14 +79,36 @@ def load_rml_graph(file_path: str) -> rdflib.Graph:
     Handles .rml, .ttl, .n3, .nt, .trig, .nq, .jsonld and .owl files.
     Files with an unrecognised extension are attempted as Turtle.
     """
+    return normalize_rml_file_graph(parse_rml_file(file_path), file_path)
+
+
+def parse_rml_file(file_path: str) -> rdflib.Graph:
+    """The graph of an RML mapping file, as written."""
     g = rdflib.Graph()
     try:
         g.parse(file_path)
     except Exception:
         # unrecognised extension — fall back to Turtle (issue #80)
         g.parse(file_path, format='turtle')
-    g = _rml_legacy_to_rml(g)
-    return _resolve_relative_path_sources(g, file_path)
+    return g
+
+
+def normalize_rml_file_graph(mapping_graph: rdflib.Graph, file_path: str) -> rdflib.Graph:
+    """The legacy predicates and the RML-IO sources of a parsed mapping file rewritten."""
+    mapping_graph = _rml_legacy_to_rml(mapping_graph)
+    return _resolve_relative_path_sources(mapping_graph, file_path)
+
+
+def uses_legacy_vocabulary(mapping_graph: rdflib.Graph) -> bool:
+    """
+    Whether a mapping graph, as written, uses the legacy RML or the R2RML
+    vocabulary: a predicate or a class of either. Prefix declarations do not
+    count, nor do IRIs used as data, such as the value of a constant.
+    """
+    namespaces = (RML_LEGACY_NAMESPACE, R2RML_NAMESPACE)
+    # str(): URIRef.startswith does not take a tuple of prefixes
+    return any(str(p).startswith(namespaces) for p in mapping_graph.predicates(unique=True)) or \
+        any(str(c).startswith(namespaces) for c in mapping_graph.objects(predicate=rdflib.RDF.type, unique=True))
 
 
 def _resolve_relative_path_sources(mapping_graph: rdflib.Graph, file_path: str) -> rdflib.Graph:
