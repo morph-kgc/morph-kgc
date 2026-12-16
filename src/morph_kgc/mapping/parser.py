@@ -8,7 +8,6 @@ __license__ = "Apache-2.0"
 
 from typing import Optional
 
-import pandas as pd
 from collections import defaultdict
 
 from ..constants import *
@@ -25,7 +24,7 @@ from .model import (
 )
 from ..functions.model import FNMLExecution, InputBinding, ValueBinding
 from .normalizer import normalize_mapping_graph, validate_mapping
-from .formats.rml import load_rml_graph
+from .formats.rml import parse_rml_file, normalize_rml_file_graph, uses_legacy_vocabulary
 from .formats.r2rml import r2rml_to_rml
 from .formats.yarrrml import load_yarrrml
 from .partitioner import MappingPartitioner
@@ -717,21 +716,13 @@ def _is_constant_or_depends_only_on(term_map: Optional[TermMap], references: set
 # MappingParser
 ##############################################################################
 
-def _uses_legacy_vocabulary(mapping_file: str) -> bool:
-    """Whether a mapping file uses the legacy RML or the R2RML vocabulary."""
-    try:
-        with open(mapping_file, encoding='utf-8') as f:
-            text = f.read()
-    except OSError:
-        return False
-    return RML_LEGACY_NAMESPACE in text or R2RML_NAMESPACE in text
-
-
 class MappingParser:
 
     def __init__(self, config):
         self.rml_mapping = RMLMapping()
         self.config = config
+        # mapping file -> whether it uses the legacy RML or the R2RML vocabulary
+        self.legacy_mapping_files: dict[str, bool] = {}
 
     def __str__(self):
         return str([str(r) for r in self.rml_mapping.rules])
@@ -790,8 +781,12 @@ class MappingParser:
         for f in self.config.get_mappings_files(section_name):
             if f.endswith(('.yarrrml', '.yml', '.yaml')):
                 file_graph = load_yarrrml(f)
+                self.legacy_mapping_files[f] = uses_legacy_vocabulary(file_graph)
             else:
-                file_graph = load_rml_graph(f)
+                file_graph = parse_rml_file(f)
+                # decided before the legacy predicates are rewritten
+                self.legacy_mapping_files[f] = uses_legacy_vocabulary(file_graph)
+                file_graph = normalize_rml_file_graph(file_graph, f)
             for subject in set(file_graph.subjects()):
                 declaring_files.setdefault(str(subject), set()).add(f)
             g += file_graph
@@ -977,11 +972,13 @@ class MappingParser:
         sources whose values are all JSON integers: xsd:integer ("10", not
         "10.0"). Only for mappings written in the vocabulary of the W3C
         KG-Construct CG: the references of legacy RML and R2RML mappings give
-        simple literals.
+        simple literals. The datatype is decided per reference, not per value:
+        one value of the reference in the source that is not an integer gives
+        simple literals for all of them.
         """
-        from ..source.file import _read_json
+        from jsonpath import JSONPath
+        from ..source.file import load_json_source, json_reference_values
 
-        legacy_files: dict[str, bool] = {}
         candidates = defaultdict(list)  # (source, iterator) -> rules
         for rule in self.rml_mapping.rules:
             if rule.logical_source.format_ not in JSON or rule.logical_source.value_type != RML_SOURCE:
@@ -991,23 +988,31 @@ class MappingParser:
             if rule.object_.lang_datatype is not None or rule.object_.map_type != RML_REFERENCE:
                 continue
             files = [f for f in (rule.mapping_files or '').split('\n') if f]
-            for f in files:
-                if f not in legacy_files:
-                    legacy_files[f] = _uses_legacy_vocabulary(f)
-            if not files or any(legacy_files[f] for f in files):
+            if not files or any(self.legacy_mapping_files.get(f, False) for f in files):
                 continue
             candidates[(str(rule.logical_source.value), str(rule.logical_source.iterator))].append(rule)
 
-        # each JSON source is read once, with the references of all its rules
+        # each JSON source is parsed once, and the values of each reference are
+        # looked at on their own: read together, a record missing one reference
+        # would be left out for all of them, so a reference matching nothing
+        # would hide the integers of the others, and the values of a reference
+        # in the records left out (a JSON string, say) would go unseen
         for rules in candidates.values():
-            references = sorted({rule.object_.map_value for rule in rules})
             try:
-                data = _read_json(rules[0], references)
+                records = JSONPath(rules[0].logical_source.iterator).parse(load_json_source(rules[0]))
             except Exception:
                 continue
+            is_integer: dict[str, bool] = {}
             for rule in rules:
-                values = data[rule.object_.map_value]
-                if len(values) and pd.api.types.is_integer_dtype(values) and not pd.api.types.is_bool_dtype(values):
+                reference = rule.object_.map_value
+                if reference not in is_integer:
+                    try:
+                        values = json_reference_values(records, reference)
+                    except Exception:
+                        values = []
+                    # bool is a subclass of int, but JSON true is not an integer
+                    is_integer[reference] = bool(values) and all(type(value) is int for value in values)
+                if is_integer[reference]:
                     rule.object_.lang_datatype           = RML_DATATYPE_MAP
                     rule.object_.lang_datatype_map_type  = RML_CONSTANT
                     rule.object_.lang_datatype_map_value = XSD_INTEGER

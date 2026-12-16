@@ -1,0 +1,3 @@
+<http://example.com/film/1> <http://example.com/rating> "8.3" .
+<http://example.com/film/1> <http://example.com/year> "1927" .
+<http://example.com/film/2> <http://example.com/year> "1931" .
