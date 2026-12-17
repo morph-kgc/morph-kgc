@@ -94,10 +94,31 @@ def parse_template(template):
     reference, and those within a reference, are escaped with a backslash
     (\\{, \\}), and a backslash is escaped with another one (\\\\). Any other
     backslash is kept as it is. Consecutive constant characters form one part.
+
+    An empty pair of braces, '{}', encloses no reference: it is kept as the
+    constant text '{}', as 2.11.0 wrote it, and so are an unclosed brace and
+    the text after it.
     """
+    return _scan_template(template)[0]
+
+
+def is_valid_template(template):
+    """
+    Whether *template* has a pair of unescaped curly braces: a reference, or an
+    empty pair '{}' (constant text, see parse_template).
+    """
+    parts, empty_pair = _scan_template(template)
+    return empty_pair or any(is_reference for _, is_reference in parts)
+
+
+def _scan_template(template):
+    """The parts of *template* (see parse_template), and whether it has an empty pair of braces."""
     parts = []
     text = []
+    # the constant text before the opening brace of the reference being read
+    before = []
     in_reference = False
+    empty_pair = False
     i = 0
     while i < len(template):
         character = template[i]
@@ -106,21 +127,26 @@ def parse_template(template):
             i += 2
             continue
         if character == '{' and not in_reference:
-            if text:
-                parts.append((''.join(text), False))
-            text, in_reference = [], True
+            before, text, in_reference = text, [], True
         elif character == '}' and in_reference:
-            parts.append((''.join(text), True))
-            text, in_reference = [], False
+            if text:
+                if before:
+                    parts.append((''.join(before), False))
+                parts.append((''.join(text), True))
+                text = []
+            else:
+                text = before + ['{', '}']
+                empty_pair = True
+            before, in_reference = [], False
         else:
             text.append(character)
         i += 1
     if in_reference:
         # an unclosed brace is not a reference: its text is kept as constant
-        text = ['{'] + text
+        text = before + ['{'] + text
     if text:
         parts.append((''.join(text), False))
-    return parts
+    return parts, empty_pair
 
 
 def get_references_in_template(template):
@@ -128,7 +154,7 @@ def get_references_in_template(template):
     Retrieves all reference identifiers in a template-valued term map, in order of appearance, with their escapes
     resolved (see parse_template).
     """
-    return [text for text, is_reference in parse_template(template) if is_reference and text]
+    return [text for text, is_reference in parse_template(template) if is_reference]
 
 
 def prepare_output_files(config, rml_mapping):
