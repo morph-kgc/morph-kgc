@@ -1470,10 +1470,18 @@ def _write_source(graph, node, source, mapping_dir, label):
         # they are written on the logical source, where Morph-KGC reads them as well
         for option_predicate, option_value in options:
             graph.add((node, option_predicate, option_value))
-    elif (mapping_dir is None and delimiter is not None and str(delimiter) != ','
+    elif (delimiter is not None and str(delimiter) != ','
           and source.get('referenceFormulation') == 'csv'):
-        # another delimiter makes the source a CSVW table, which has no root. Morph-KGC detects the
-        # delimiter of a CSV file itself, so only the RML that is returned gives the table
+        # another delimiter makes the source a CSVW table, which has no root, so in executable mode
+        # a relative path is resolved here as for a file source: against the working directory when
+        # the file is there (or root is cwd), else against the folder of the mapping
+        if mapping_dir is not None and not Path(access).is_absolute():
+            root = source.get('root')
+            if root is not None and root not in _SOURCE_ROOTS:
+                raise ValueError(f'Found an invalid root `{root}` in the YARRRML source {label}. '
+                                 f'Valid roots are: {", ".join(_SOURCE_ROOTS)}.')
+            if root == 'mapping' or (root is None and not Path(access).exists()):
+                access = str(Path(mapping_dir) / access)
         table = rdflib.BNode()
         dialect = rdflib.BNode()
         graph.add((node, _iri(RML_SOURCE), table))

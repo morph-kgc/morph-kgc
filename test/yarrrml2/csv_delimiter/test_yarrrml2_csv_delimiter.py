@@ -9,8 +9,13 @@ from morph_kgc.constants import (CSVW_DELIMITER, CSVW_DIALECT, CSVW_TABLE, CSVW_
 
 
 def test_yarrrml2_csv_delimiter(yarrrml2):
-    # Morph-KGC detects the delimiter of the file itself
     yarrrml2.assert_output(__file__)
+
+
+def test_yarrrml2_csv_delimiter_multi_character(yarrrml2):
+    # executed as the CSVW table of the RML, so the delimiter is not guessed: "A|B" is one value and
+    # the quoted "C||D" is not split
+    yarrrml2.assert_output(__file__, 'mapping_multi.yml', 'output_multi.nq')
 
 
 def test_yarrrml2_csv_delimiter_as_rml(yarrrml2):
