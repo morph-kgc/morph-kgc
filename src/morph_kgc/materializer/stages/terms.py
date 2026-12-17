@@ -26,7 +26,8 @@ import re
 from ...constants import (
     RML_TEMPLATE, RML_CONSTANT, RML_REFERENCE, RML_EXECUTION,
     RML_PARENT_TRIPLES_MAP, RML_REIFYING_MAP, RML_TRIPLE_TERM_MAP,
-    RML_IRI, RML_LITERAL, RML_BLANK_NODE,
+    RML_IRI, RML_LITERAL, RML_BLANK_NODE, RML_UNSAFE_IRI, RML_IRI_TERM_TYPES,
+    MORPH_RECORD_BLANK_NODE, RECORD_INDEX_COLUMN,
     RML_LANGUAGE_MAP, RML_DATATYPE_MAP, VALID_DIRECTIONS,
     XSD_BOOLEAN, XSD_DATETIME, XSD_INTEGER,
 )
@@ -63,6 +64,18 @@ def blank_node_label(value: str) -> str:
     if label.startswith("-"):
         label = "_2D" + label[1:]
     return label or "_"
+
+
+def record_blank_nodes(records: pd.Series, key: str) -> pd.Series:
+    """
+    The blank nodes of a blank-node term map without expression, whose *key*
+    the parser gave it: one for each record, by its position in the logical
+    source ('_:_r3-17' for record 17 and key 3). blank_node_label never writes
+    a '_' that is not followed by two hex digits, so no blank node generated
+    from a value has such a label, and the key keeps those of different term
+    maps apart.
+    """
+    return "_:_r" + key + "-" + records.astype(str)
 
 
 def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
@@ -109,6 +122,7 @@ def _apply_template(
     for ref in references:
         data["_ref"] = data[columns_alias + ref]
 
+        # rml:UnsafeIRI: the values are written as they are (RML-Core)
         if termtype.strip() == RML_IRI and expression_type == RML_TEMPLATE:
             safe = config.safe_percent_encoding
             if safe:
@@ -126,7 +140,7 @@ def _apply_template(
         data[position] = data[position] + template
 
     t = termtype.strip()
-    if t == RML_IRI:
+    if t in RML_IRI_TERM_TYPES:
         data[position] = "<" + resolve_relative_iris(data[position], getattr(config, "base_iri", "")) + ">"
     elif t == RML_BLANK_NODE:
         # The whole label, constant parts of the template included.
@@ -189,7 +203,7 @@ def _apply_fnml(
     if t == RML_LITERAL:
         data[fnml_execution] = _escape_literal(data[fnml_execution], datatype, config)
         data[position] = '"' + data[fnml_execution] + '"'
-    elif t == RML_IRI:
+    elif t in RML_IRI_TERM_TYPES:
         data[fnml_execution] = data[fnml_execution].apply(str.strip)
         data[position] = "<" + data[fnml_execution] + ">"
     elif t == RML_BLANK_NODE:
@@ -230,7 +244,15 @@ def _write_term(
             data, tm.map_value, rml_mapping, config, position,
             termtype=termtype, datatype=datatype,
         )
+    elif tm.map_type == MORPH_RECORD_BLANK_NODE:
+        data[position] = record_blank_nodes(data[columns_alias + RECORD_INDEX_COLUMN], tm.map_value)
     return data
+
+
+def iri_term_type(tm) -> str:
+    """The term type of a predicate or graph map that generates IRIs: rml:IRI
+    unless it is rml:UnsafeIRI."""
+    return RML_UNSAFE_IRI if tm is not None and tm.term_type == RML_UNSAFE_IRI else RML_IRI
 
 
 # ── RML 1.2 terms ─────────────────────────────────────────────────────────────
@@ -322,7 +344,7 @@ def _apply_triple_term_map(
     )
     data = _write_term(
         data, base_rule.predicate, predicate_column, rml_mapping, config,
-        columns_alias=columns_alias, termtype_override=RML_IRI,
+        columns_alias=columns_alias, termtype_override=iri_term_type(base_rule.predicate),
     )
     data = _write_object_term(
         data, base_rule.object_, object_column, rml_mapping, config,
@@ -423,7 +445,7 @@ def materialize_terms(
         config.base_iri = rule.base_iri
     data = _write_term(data, rule.subject, "subject", rml_mapping, config)
     data = _write_term(data, rule.predicate, "predicate", rml_mapping, config,
-                       termtype_override=RML_IRI)
+                       termtype_override=iri_term_type(rule.predicate))
     data = _write_object_term(
         data, rule.object_, "object", rml_mapping, config,
         columns_alias=columns_alias,

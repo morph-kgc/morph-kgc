@@ -16,9 +16,10 @@ import json
 from typing import Any
 
 import pandas as pd
+from ..constants.misc import RECORD_INDEX_COLUMN
 from .file import (
     alias_json_root_references, explode_filter_references, is_filter_reference,
-    select_json_objects, strip_json_root,
+    select_json_objects, strip_json_root, with_record_index,
 )
 
 
@@ -36,6 +37,7 @@ def _read_inmemory_json(
     source_value: str,
     rml_rule,
     references: list[str],
+    record_column: str | None = None,
 ) -> pd.DataFrame:
     # TODO: this method repeats code from _read_json() in source/file.py
     json_data = json.loads(source_value)
@@ -49,12 +51,15 @@ def _read_inmemory_json(
     json_df = pd.json_normalize([
         json_object
         for json_object in select_json_objects(
-            json_data, rml_rule.logical_source.iterator, stripped_references, filter_references
+            json_data, rml_rule.logical_source.iterator, stripped_references, filter_references,
+            record_column,
         )
         if None not in json_object.values()
            and all(reference.split('.')[0] in json_object for reference in stripped_references)
     ])
     json_df = alias_json_root_references(json_df, plain_references)
+    if record_column is not None:
+        references = references + [record_column]
 
     # add columns with null values for those references in the mapping rule that are not present in the data file
     missing_references_in_df = list(set(references).difference(set(json_df.columns)))
@@ -75,9 +80,12 @@ class PythonDataAdapter:
         python_source: dict | None = None,
         rml_mapping: Any | None = None,
     ) -> pd.DataFrame:
-        refs        = list(references)
         source_key  = rml_rule.logical_source.value[1:-1]   # strip enclosing braces/quotes
         source_val  = (python_source or {})[source_key]
+        # the position of each record (blank nodes without expression)
+        record_index = RECORD_INDEX_COLUMN in references
+        refs = [reference for reference in references if reference != RECORD_INDEX_COLUMN]
+        record_column = RECORD_INDEX_COLUMN if record_index else None
 
         # format could also be done checking reference formulations
         if isinstance(source_val, pd.DataFrame):
@@ -90,15 +98,17 @@ class PythonDataAdapter:
                     if isinstance(x, str) and len(x) >= 2 and x.startswith('"') and x.endswith('"')
                     else x
                 )
-            return df[refs]
-        elif isinstance(source_val, list):
-            return pd.DataFrame(source_val, columns=refs)
-        elif isinstance(source_val, tuple):
+            return with_record_index(df, refs) if record_index else df[refs]
+        elif isinstance(source_val, (list, tuple)):
+            if record_index:
+                rows = list(source_val)
+                data = pd.DataFrame(rows, columns=refs) if refs else pd.DataFrame(index=range(len(rows)))
+                return with_record_index(data, refs)
             return pd.DataFrame(list(source_val), columns=refs)
         elif isinstance(source_val, dict):
-            return _read_inmemory_json(json.dumps(source_val), rml_rule, refs)
+            return _read_inmemory_json(json.dumps(source_val), rml_rule, refs, record_column)
         elif _check_if_json(source_val):
-            return _read_inmemory_json(source_val, rml_rule, refs)
+            return _read_inmemory_json(source_val, rml_rule, refs, record_column)
         else:
             raise ValueError(
                 f"PythonDataAdapter: unsupported in-memory data structure "

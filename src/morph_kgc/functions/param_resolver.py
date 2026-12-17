@@ -21,7 +21,7 @@ from urllib.parse import quote
 import pandas as pd
 from falcon.uri import encode_value
 
-from ..constants import RML_CONSTANT, RML_TEMPLATE, RML_REFERENCE, RML_EXECUTION, RML_IRI
+from ..constants import RML_CONSTANT, RML_TEMPLATE, RML_REFERENCE, RML_EXECUTION, RML_IRI, RML_IRI_TERM_TYPES
 from ..constants.functions import GREL_PARAMETER_PREDICATES
 from ..utils import get_references_in_template, resolve_relative_iris
 from .model import FNMLExecution, InputBinding, ValueBinding
@@ -100,13 +100,17 @@ def _resolve_value_binding(
     config=None,
 ) -> list:
     """Turn one ValueBinding into a per-row value list (non-EXECUTION types)."""
-    if vb.term_type == RML_IRI:
+    if vb.term_type in RML_IRI_TERM_TYPES:
         # an input value map is a term map: an IRI one generates IRIs, so the references of its
-        # template are percent-encoded and a relative IRI is resolved against the base IRI
+        # template are percent-encoded (not those of an rml:UnsafeIRI one) and a relative IRI
+        # is resolved against the base IRI
         if vb.map_type == RML_CONSTANT:
             values = pd.Series([vb.map_value] * len(data), index=data.index, dtype=object)
         elif vb.map_type == RML_TEMPLATE:
-            values = pd.Series(_expand_template(data, vb.map_value, iri=True, config=config), index=data.index, dtype=object)
+            values = pd.Series(
+                _expand_template(data, vb.map_value, iri=vb.term_type == RML_IRI, config=config),
+                index=data.index, dtype=object,
+            )
         else:
             values = data[vb.map_value].astype(str)
         return list(resolve_relative_iris(values, getattr(config, "base_iri", "")))

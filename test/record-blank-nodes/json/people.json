@@ -1,0 +1,10 @@
+{
+  "people": [
+    {"name": "Ann", "age": 30},
+    {"age": 20},
+    {"name": "Ann", "age": 30},
+    {"name": "Cy", "tags": ["a", "b"]},
+    {"name": null, "age": 5},
+    {}
+  ]
+}

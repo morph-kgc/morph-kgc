@@ -25,7 +25,7 @@ from .model import (
     HTTPAPIHeader,
 )
 from ..functions.model import FNMLExecution, InputBinding, ValueBinding
-from .normalizer import normalize_mapping_graph, validate_mapping
+from .normalizer import normalize_mapping_graph, validate_mapping, mark_record_blank_nodes
 from .formats.rml import parse_rml_file, normalize_rml_file_graph, uses_legacy_vocabulary
 from .formats.r2rml import r2rml_to_rml
 from .formats.yarrrml import load_yarrrml
@@ -69,11 +69,11 @@ _RML_PARSING_QUERY = """
         ?triples_map_id ?triples_map_type ?logical_source
         ?logical_source_type ?logical_source_value ?iterator ?reference_formulation
         ?subject_map_type ?subject_map_value ?subject_map ?subject_termtype
-        ?predicate_map_type ?predicate_map_value
+        ?predicate_map_type ?predicate_map_value ?predicate_termtype
         ?object_map_type ?object_map_value ?object_map ?object_termtype
         ?lang_datatype ?lang_datatype_map_type ?lang_datatype_map_value
         ?direction_map_type ?direction_map_value
-        ?graph_map_type ?graph_map_value
+        ?graph_map_type ?graph_map_value ?graph_termtype
 
     WHERE {
         ?triples_map_id rml:logicalSource ?logical_source ;
@@ -98,7 +98,8 @@ _RML_PARSING_QUERY = """
         ?triples_map_id rml:subjectMap ?subject_map .
         ?subject_map ?subject_map_type ?subject_map_value .
         FILTER ( ?subject_map_type IN (
-            rml:constant, rml:template, rml:reference, rml:functionExecution ) ) .
+            rml:constant, rml:template, rml:reference, rml:functionExecution,
+            <RECORD_BLANK_NODE> ) ) .
         OPTIONAL { ?subject_map rml:termType ?subject_termtype . }
 
     # Predicate ---------------------------------------------------------------------
@@ -108,6 +109,7 @@ _RML_PARSING_QUERY = """
             ?_pm  ?predicate_map_type ?predicate_map_value .
             FILTER ( ?predicate_map_type IN (
                 rml:constant, rml:template, rml:reference, rml:functionExecution ) ) .
+            OPTIONAL { ?_pm rml:termType ?predicate_termtype . }
 
     # Object ------------------------------------------------------------------------
             OPTIONAL {
@@ -115,7 +117,8 @@ _RML_PARSING_QUERY = """
                 ?object_map ?object_map_type ?object_map_value .
                 FILTER ( ?object_map_type IN (
                     rml:constant, rml:template, rml:reference,
-                    rml:tripleTermMap, rml:functionExecution ) ) .
+                    rml:tripleTermMap, rml:functionExecution,
+                    <RECORD_BLANK_NODE> ) ) .
                 OPTIONAL { ?object_map rml:termType ?object_termtype . }
                 OPTIONAL {
                     ?object_map ?lang_datatype ?_ld_map .
@@ -146,11 +149,12 @@ _RML_PARSING_QUERY = """
                 ?_gm ?graph_map_type ?graph_map_value .
                 FILTER ( ?graph_map_type IN (
                     rml:constant, rml:template, rml:reference,
-                    rml:functionExecution ) ) .
+                    rml:functionExecution, <RECORD_BLANK_NODE> ) ) .
+                OPTIONAL { ?_gm rml:termType ?graph_termtype . }
             }
         }
     }
-"""
+""".replace('<RECORD_BLANK_NODE>', f'<{MORPH_RECORD_BLANK_NODE}>')
 
 _RML_JOIN_CONDITION_PARSING_QUERY = """
     prefix rml: <http://w3id.org/rml/>
@@ -710,7 +714,7 @@ def _graph_to_rml_mapping(
             predicate=TermMap(
                 map_type  = _req(s, 'predicate_map_type'),
                 map_value = _req(s, 'predicate_map_value'),
-                term_type = RML_IRI,
+                term_type = s.get('predicate_termtype') or RML_IRI,
             ) if s.get('predicate_map_type') else None,
             #  use underscore to avoid using the bare name object which is a Python built-in type
             object_=TermMap(
@@ -729,7 +733,7 @@ def _graph_to_rml_mapping(
             graph=TermMap(
                 map_type  = _req(s, 'graph_map_type'),
                 map_value = _req(s, 'graph_map_value'),
-                term_type = RML_IRI,
+                term_type = s.get('graph_termtype') or RML_IRI,
             ) if s.get('graph_map_type') else None,
         ))
 
@@ -934,6 +938,7 @@ class MappingParser:
         g = r2rml_to_rml(g)
         g = normalize_mapping_graph(g)
         g = _translate_fnml_to_rml(g)
+        g = mark_record_blank_nodes(g)
         g = validate_mapping(g)
         mapping = _graph_to_rml_mapping(g, section_name)
         # The files declaring each triples map, which the reconciliation report
@@ -977,6 +982,7 @@ class MappingParser:
         self._complete_source_types()
         self._remove_delimiters_from_mappings()
         self._remove_self_joins_no_condition()
+        self._assign_record_blank_node_keys()
 
     def _drop_duplicates(self):
         """
@@ -1107,6 +1113,26 @@ class MappingParser:
                     rule.object_.term_type       = parent.subject.term_type
                     rule.object_.join_conditions = []
 
+    def _assign_record_blank_node_keys(self):
+        """
+        Replace the value of every blank-node term map without expression (the
+        term map node, see ``mark_record_blank_nodes``) by a short key, unique
+        in the mapping: its blank nodes are labelled with that key and the
+        position of the record, so that those of different term maps never
+        share a label. Rules sharing a term map (the predicate-object maps of a
+        triples map, a referencing object map copying the subject map of its
+        parent) share its key.
+        """
+        term_maps = [
+            term_map
+            for rule in self.rml_mapping.rules
+            for term_map in (rule.subject, rule.object_, rule.graph)
+            if term_map is not None and term_map.map_type == MORPH_RECORD_BLANK_NODE
+        ]
+        keys = {value: str(key) for key, value in enumerate(sorted({tm.map_value for tm in term_maps}))}
+        for term_map in term_maps:
+            term_map.map_value = keys[term_map.map_value]
+
     def _infer_datatypes(self):
         """
         Infer XSD datatypes for object maps that carry no explicit datatype:
@@ -1234,6 +1260,7 @@ class MappingParser:
         self._validate_triple_term_maps()
         self._validate_direction_maps()
         self._validate_function_returns()
+        self._validate_record_blank_nodes()
 
     def _validate_function_returns(self):
         """
@@ -1249,6 +1276,36 @@ class MappingParser:
             registered = FunctionRegistry.try_get(execution.function_iri, self.config)
             if registered is not None:
                 registered.output_position(execution.return_iri, execution.execution_id)
+
+    def _validate_record_blank_nodes(self):
+        """
+        A blank-node term map without expression gives a new blank node for
+        every record of the logical source, the same one in every rule of the
+        triples map: the record is identified by its position in the source, so
+        the source must give its records in a stable order. Files and in-memory
+        data do; database tables and queries, rml:query views and HTTP APIs
+        do not.
+        """
+        for rule in self.rml_mapping.rules:
+            if not any(
+                term_map is not None and term_map.map_type == MORPH_RECORD_BLANK_NODE
+                for term_map in (rule.subject, rule.object_, rule.graph)
+            ):
+                continue
+            logical_source = rule.logical_source
+            if logical_source.value_type != RML_QUERY and (
+                logical_source.format_ in FILE_SOURCE_TYPES
+                or logical_source.format_ in IN_MEMORY_TYPES
+            ):
+                continue
+            raise ValueError(
+                f'Triples map {rule.triples_map_id!r} has a blank-node term map without '
+                f'expression (rml:termType rml:BlankNode alone), which generates a new '
+                f'blank node for every record, but its logical source (data source '
+                f'{logical_source.config_section_name!r}) has no stable record order: '
+                f'only files and in-memory data are supported. Give the term map a '
+                f'template or a reference that identifies the record.'
+            )
 
     def _validate_triple_term_maps(self):
         """

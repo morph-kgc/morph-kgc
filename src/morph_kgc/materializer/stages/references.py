@@ -16,6 +16,7 @@ join_pairs(join_conditions) -> (list[str], list[str])
 from ...constants import (
     RML_TEMPLATE, RML_REFERENCE, RML_EXECUTION, RML_CONSTANT,
     RML_TRIPLE_TERM_MAP, RML_PARENT_TRIPLES_MAP,
+    MORPH_RECORD_BLANK_NODE, RECORD_INDEX_COLUMN,
 )
 from ...functions.model import FNMLExecution
 from ...mapping.model import RMLMapping, RMLRule, TermMap, JoinCondition
@@ -91,6 +92,9 @@ def _refs_from_term_map(tm: TermMap | None, rml_mapping: RMLMapping) -> list[str
         return [tm.map_value]
     if tm.map_type == RML_EXECUTION:
         return _refs_from_fnml(rml_mapping, tm.map_value)
+    if tm.map_type == MORPH_RECORD_BLANK_NODE:
+        # a new blank node for every record: the position of the record
+        return [RECORD_INDEX_COLUMN]
     return []
 
 

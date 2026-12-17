@@ -1,0 +1,12 @@
+<http://example.com/1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> .
+<http://example.com/2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> .
+<http://example.com/3> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> .
+<http://example.com/1> <http://example.com/name> "Ann" _:deptSales .
+<http://example.com/2> <http://example.com/name> "Bob" _:deptSales .
+<http://example.com/3> <http://example.com/name> "Cy" _:deptResearch .
+<http://example.com/1> <http://example.com/dept> "sales" _:sales .
+<http://example.com/2> <http://example.com/dept> "sales" _:sales .
+<http://example.com/3> <http://example.com/dept> "research" _:research .
+<http://example.com/1> <http://example.com/dept> "sales" <http://example.com/Departments> .
+<http://example.com/2> <http://example.com/dept> "sales" <http://example.com/Departments> .
+<http://example.com/3> <http://example.com/dept> "research" <http://example.com/Departments> .

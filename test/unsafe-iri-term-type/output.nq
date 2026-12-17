@@ -1,0 +1,8 @@
+<http://example.com/docs/a.html> <http://example.com/p/docs/a.html> <http://example.com/base/items/docs/a.html> <http://example.com/base/graphs/docs/a.html> .
+<http://example.com/docs/a.html> <http://example.com/safe> <http://example.com/s/docs%2Fa.html> <http://example.com/base/graphs/docs/a.html> .
+<http://example.com/docs/a.html> <http://example.com/name> <http://example.com/n/Zoë> <http://example.com/base/graphs/docs/a.html> .
+<http://example.com/docs/a.html> <http://example.com/same> <http://example.com/o/a1> <http://example.com/base/graphs/docs/a.html> .
+<http://example.com/x/y#z> <http://example.com/p/x/y#z> <http://example.com/base/items/x/y#z> <http://example.com/base/graphs/x/y#z> .
+<http://example.com/x/y#z> <http://example.com/safe> <http://example.com/s/x%2Fy%23z> <http://example.com/base/graphs/x/y#z> .
+<http://example.com/x/y#z> <http://example.com/name> <http://example.com/n/Ana> <http://example.com/base/graphs/x/y#z> .
+<http://example.com/x/y#z> <http://example.com/same> <http://example.com/o/a2> <http://example.com/base/graphs/x/y#z> .

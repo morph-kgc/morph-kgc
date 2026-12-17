@@ -37,6 +37,7 @@ from ..constants import (
     RML_VALUE_MAP, RML_VALUE_SHORTCUT,
     RML_PREDICATE_MAP,
     RML_IRI, RML_LITERAL, RML_BLANK_NODE,
+    RML_URI, RML_UNSAFE_IRI, RML_UNSAFE_URI, RML_GATHER, MORPH_RECORD_BLANK_NODE,
     RML_DEFAULT_GRAPH,
     RML_PARENT_TRIPLES_MAP, RML_EXECUTION,
     RML_CHILD, RML_PARENT,
@@ -451,14 +452,15 @@ def constant_literal_annotations(mapping_graph: rdflib.Graph) -> rdflib.Graph:
 
 def normalize_uri_termtype(mapping_graph: rdflib.Graph) -> rdflib.Graph:
     """
-    Replace the term type ``rml:URI``, a synonym of ``rml:IRI`` in RML-Core, by
-    ``rml:IRI``.
+    Replace the term types ``rml:URI`` and ``rml:UnsafeURI``, synonyms of
+    ``rml:IRI`` and ``rml:UnsafeIRI`` in RML-Core, by those.
     """
     term_type = rdflib.URIRef(RML_TERM_TYPE)
-    uri = rdflib.URIRef(RML_NAMESPACE + 'URI')
-    for term_map in list(mapping_graph.subjects(term_type, uri)):
-        mapping_graph.remove((term_map, term_type, uri))
-        mapping_graph.add((term_map, term_type, rdflib.URIRef(RML_IRI)))
+    for synonym, term_type_value in ((RML_URI, RML_IRI), (RML_UNSAFE_URI, RML_UNSAFE_IRI)):
+        synonym = rdflib.URIRef(synonym)
+        for term_map in list(mapping_graph.subjects(term_type, synonym)):
+            mapping_graph.remove((term_map, term_type, synonym))
+            mapping_graph.add((term_map, term_type, rdflib.URIRef(term_type_value)))
     return mapping_graph
 
 
@@ -466,11 +468,12 @@ def validate_termtypes(mapping_graph: rdflib.Graph) -> None:
     """
     Raise ``ValueError`` if any term map has an illegal termtype.
     """
+    # rml:UnsafeIRI is allowed wherever rml:IRI is (RML-Core)
     checks: list[tuple[str, str, set[str]]] = [
-        (RML_PREDICATE_MAP, 'predicate', {RML_IRI}),
-        (RML_GRAPH_MAP,     'graph',     {RML_IRI}),
-        (RML_SUBJECT_MAP,   'subject',   {RML_IRI, RML_BLANK_NODE}),
-        (RML_OBJECT_MAP,    'object',    {RML_IRI, RML_BLANK_NODE, RML_LITERAL, RML_TRIPLE_TERM}),
+        (RML_PREDICATE_MAP, 'predicate', {RML_IRI, RML_UNSAFE_IRI}),
+        (RML_GRAPH_MAP,     'graph',     {RML_IRI, RML_UNSAFE_IRI, RML_BLANK_NODE}),
+        (RML_SUBJECT_MAP,   'subject',   {RML_IRI, RML_UNSAFE_IRI, RML_BLANK_NODE}),
+        (RML_OBJECT_MAP,    'object',    {RML_IRI, RML_UNSAFE_IRI, RML_BLANK_NODE, RML_LITERAL, RML_TRIPLE_TERM}),
     ]
     for map_prop, label, allowed in checks:
         q = (
@@ -485,6 +488,48 @@ def validate_termtypes(mapping_graph: rdflib.Graph) -> None:
                 f'Invalid {label} termtype(s): {illegal}. '
                 f'Allowed: {allowed}.'
             )
+
+
+# Every property that gives a term map its value: a term map with none of them
+# has no expression. A blank-node gather map (RML-CC) is a collection or a
+# container, not a new blank node per record.
+_EXPRESSION_PROPERTIES = (
+    RML_CONSTANT, RML_TEMPLATE, RML_REFERENCE, RML_EXECUTION,
+    RML_TRIPLE_TERM_MAP, RML_PARENT_TRIPLES_MAP, RML_GATHER, MORPH_RECORD_BLANK_NODE,
+)
+
+
+def mark_record_blank_nodes(mapping_graph: rdflib.Graph) -> rdflib.Graph:
+    """
+    Give the expression type ``MORPH_RECORD_BLANK_NODE`` to every subject,
+    object and graph map that has ``rml:termType rml:BlankNode`` and no
+    expression, with the term map itself as its value: it generates a fresh
+    blank node for every record of the logical source (the RML that YARRRML 2
+    gives for a mapping without subjects, or for ``graphs: null``, PR #419).
+
+    A subject map with no expression that is not a blank node map generates
+    nothing, which is an error. Call this after the FNML translation, which
+    turns ``fnml:functionValue`` into ``rml:functionExecution``.
+    """
+    expression_filter = ', '.join(f'<{p}>' for p in _EXPRESSION_PROPERTIES)
+    for term_map_property in (RML_SUBJECT_MAP, RML_OBJECT_MAP, RML_GRAPH_MAP):
+        query = (
+            'SELECT DISTINCT ?x ?tm ?tt WHERE { '
+            f'?x <{term_map_property}> ?tm . '
+            f'OPTIONAL {{ ?tm <{RML_TERM_TYPE}> ?tt . }} '
+            f'FILTER NOT EXISTS {{ ?tm ?p ?v . FILTER ( ?p IN ( {expression_filter} ) ) }} }}'
+        )
+        for x, term_map, term_type in list(mapping_graph.query(query)):
+            if term_type is not None and str(term_type) == RML_BLANK_NODE:
+                mapping_graph.add((term_map, rdflib.URIRef(MORPH_RECORD_BLANK_NODE), term_map))
+            elif term_map_property == RML_SUBJECT_MAP:
+                raise ValueError(
+                    f'The subject map of triples map {str(x)!r} has no rml:constant, '
+                    f'rml:template, rml:reference or rml:functionExecution. Only a '
+                    f'subject map with rml:termType rml:BlankNode can leave out its '
+                    f'expression (a new blank node for every record).'
+                )
+    return mapping_graph
 
 
 # ---------------------------------------------------------------------------

@@ -90,6 +90,27 @@ def _graph_invariant(rule: RMLRule) -> str:
     return ''
 
 
+def _object_term_type(rule: RMLRule) -> str:
+    """
+    The term type the object partition sorts on. An unsafe IRI can be the same
+    IRI as one whose values are percent-encoded, so both sort as rml:IRI and
+    are grouped by their invariants.
+    """
+    om = rule.object_
+    if om is None:
+        return ''
+    return RML_IRI if om.term_type == RML_UNSAFE_IRI else str(om.term_type)
+
+
+def _graph_is_blank_node(rule: RMLRule) -> bool:
+    """
+    Whether the graph map generates blank nodes. They are never the same term
+    as an IRI graph name, nor known to differ from each other by an invariant
+    (as with blank-node subjects), so all of them share one group, '0'.
+    """
+    return rule.graph is not None and rule.graph.term_type == RML_BLANK_NODE
+
+
 def _dynamic_lang_datatypes(rules: list[RMLRule]) -> set[str]:
     """
     Return the properties (``rml:languageMap``, ``rml:datatypeMap``) whose
@@ -236,7 +257,7 @@ def _generate_maximal_partition_for_a_position_ordering(
         elif position == 'O':
             records.sort(key=lambda r: (
                 r.mapping_partition,
-                str(r.rule.object_.term_type) if r.rule.object_ else '',
+                _object_term_type(r.rule),
                 r.literal_type,
                 r.object_invariant,
             ))
@@ -287,7 +308,9 @@ def _generate_maximal_partition_for_a_position_ordering(
                     current_global_group = rec.mapping_partition
 
                 inv = rec.graph_invariant
-                if all_constant_graph and inv == current_invariant:
+                if _graph_is_blank_node(rec.rule):
+                    rec.mapping_partition = f'{rec.mapping_partition}-0'
+                elif all_constant_graph and inv == current_invariant:
                     rec.mapping_partition = f'{rec.mapping_partition}-{current_group}'
                 elif not all_constant_graph and inv.startswith(current_invariant):
                     rec.mapping_partition = f'{rec.mapping_partition}-{current_group}'
@@ -462,8 +485,7 @@ class MappingPartitioner:
         order = sorted(
             range(len(self._records)),
             key=lambda i: (
-                str(self._records[i].rule.object_.term_type)
-                if self._records[i].rule.object_ else '',
+                _object_term_type(self._records[i].rule),
                 self._records[i].literal_type,
                 self._records[i].object_invariant,
             ),
@@ -514,7 +536,9 @@ class MappingPartitioner:
         for i in order:
             rec = self._records[i]
             inv = rec.graph_invariant
-            if all_constant and inv == current_invariant:
+            if _graph_is_blank_node(rec.rule):
+                result[i] = '0'
+            elif all_constant and inv == current_invariant:
                 result[i] = str(current_group)
             elif not all_constant and inv.startswith(current_invariant):
                 result[i] = str(current_group)
