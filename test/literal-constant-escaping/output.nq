@@ -1,0 +1,2 @@
+<http://example.com/1> <http://example.com/constant> "say \"hi\" \\o/" .
+<http://example.com/1> <http://example.com/template> "q\"a\\x" .

@@ -32,7 +32,7 @@ from ...constants import (
     XSD_BOOLEAN, XSD_DATETIME, XSD_INTEGER,
 )
 from ...mapping.model import RMLMapping, RMLRule
-from ...utils import get_references_in_template, resolve_relative_iris
+from ...utils import parse_template, resolve_relative_iris
 from ...functions import execute_fnml
 
 
@@ -99,6 +99,11 @@ def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
     return series
 
 
+def _escape_literal_text(text: str, config) -> str:
+    """The constant part of a literal escaped as `_escape_literal` escapes values."""
+    return _escape_literal(pd.Series([text], dtype=object), "", config).iloc[0]
+
+
 # ── Core term materialisation ─────────────────────────────────────────────────
 
 def _apply_template(
@@ -113,14 +118,21 @@ def _apply_template(
 ) -> pd.DataFrame:
     """Write serialized RDF term into data[position] for template/reference/constant maps."""
     if expression_type == RML_REFERENCE:
-        template = f"{{{template}}}"
-
-    references = get_references_in_template(template)
-    template = template.replace("\\{", "{").replace("\\}", "}")
+        parts = [(template, True)]
+    elif expression_type == RML_CONSTANT:
+        parts = [(template, False)]
+    else:
+        parts = parse_template(template)
     data[position] = ""
+    literal = termtype.strip() == RML_LITERAL
 
-    for ref in references:
-        data["_ref"] = data[columns_alias + ref]
+    for text, is_reference in parts:
+        if not is_reference:
+            # the constant parts of a literal are escaped like its values, or a
+            # '"' or '\\' in a constant gives an invalid N-Quads line
+            data[position] = data[position] + (_escape_literal_text(text, config) if literal else text)
+            continue
+        data["_ref"] = data[columns_alias + text]
 
         # rml:UnsafeIRI: the values are written as they are (RML-Core)
         if termtype.strip() == RML_IRI and expression_type == RML_TEMPLATE:
@@ -132,12 +144,7 @@ def _apply_template(
         elif termtype.strip() == RML_LITERAL:
             data["_ref"] = _escape_literal(data["_ref"], datatype, config)
 
-        parts = template.split("{" + ref + "}")
-        data[position] = data[position] + parts[0] + data["_ref"]
-        template = ("{" + ref + "}").join(parts[1:])
-
-    if template:
-        data[position] = data[position] + template
+        data[position] = data[position] + data["_ref"]
 
     t = termtype.strip()
     if t in RML_IRI_TERM_TYPES:

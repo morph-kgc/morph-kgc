@@ -23,7 +23,7 @@ from falcon.uri import encode_value
 
 from ..constants import RML_CONSTANT, RML_TEMPLATE, RML_REFERENCE, RML_EXECUTION, RML_IRI, RML_IRI_TERM_TYPES
 from ..constants.functions import GREL_PARAMETER_PREDICATES
-from ..utils import get_references_in_template, resolve_relative_iris
+from ..utils import parse_template, resolve_relative_iris
 from .model import FNMLExecution, InputBinding, ValueBinding
 
 # The number of a position: 1, 2, ..., without leading zeros.
@@ -80,17 +80,13 @@ def _iri_safe(values: pd.Series, config) -> pd.Series:
 
 def _expand_template(data: pd.DataFrame, template: str, iri: bool = False, config=None) -> list:
     """Resolve an rml:template against *data* rows, return list of strings."""
-    references = get_references_in_template(template)
-    template   = template.replace("\\{", "{").replace("\\}", "}")
-
     result = pd.Series([""] * len(data), index=data.index)
-    for ref in references:
-        parts  = template.split("{" + ref + "}")
-        values = data[ref].astype(str)
-        result = result + parts[0] + (_iri_safe(values, config) if iri else values)
-        template = ("{" + ref + "}").join(parts[1:])
-    if template:
-        result = result + template
+    for text, is_reference in parse_template(template):
+        if is_reference:
+            values = data[text].astype(str)
+            result = result + (_iri_safe(values, config) if iri else values)
+        else:
+            result = result + text
     return list(result)
 
 

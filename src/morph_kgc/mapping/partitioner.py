@@ -11,6 +11,7 @@ from itertools import permutations
 
 from ..constants import *
 from .model import RMLMapping, RMLRule
+from ..utils import parse_template
 
 LOGGER = logging.getLogger(LOGGING_NAMESPACE)
 
@@ -27,14 +28,19 @@ def get_invariant_of_template(template: str) -> str:
     Return the part of a template before the first reference.
     Raises if the template contains no references (i.e. it is invalid).
     """
-    escaped = template.replace('\\{', _NO_MATCH)
-    if '{' not in escaped:
+    parts = parse_template(template)
+    if not any(is_reference for _, is_reference in parts):
         raise Exception(
             f'Invalid template `{template}`. '
             f'No pairs of unescaped curly braces were found.'
         )
-    invariant = escaped.split('{')[0]
-    return invariant.replace(_NO_MATCH, '\\{')
+    # the text the template generates before its first reference, escapes resolved
+    invariant = ''
+    for text, is_reference in parts:
+        if is_reference:
+            break
+        invariant += text
+    return invariant
 
 
 ##############################################################################

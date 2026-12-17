@@ -16,7 +16,7 @@ import pandas as pd
 from ...mapping.model import JoinCondition
 from .references import join_pairs, join_column
 from ...constants import RML_REFERENCE, RML_CONSTANT
-from ...utils import get_references_in_template
+from ...utils import parse_template
 
 
 def _with_join_column(data: pd.DataFrame, value: str, value_type: str, prefix: str) -> pd.DataFrame:
@@ -29,13 +29,10 @@ def _with_join_column(data: pd.DataFrame, value: str, value_type: str, prefix: s
     if value_type == RML_CONSTANT:
         data[column] = value
         return data
-    template = value.replace("\\{", "{").replace("\\}", "}")
     values = pd.Series("", index=data.index)
-    for ref in get_references_in_template(value):
-        parts = template.split("{" + ref + "}", 1)
-        values = values + parts[0] + data[prefix + ref].astype(str)
-        template = parts[1] if len(parts) > 1 else ""
-    data[column] = values + template
+    for text, is_reference in parse_template(value):
+        values = values + (data[prefix + text].astype(str) if is_reference else text)
+    data[column] = values
     return data
 
 
