@@ -8,3 +8,15 @@ RDF_TYPE       = f"{RDF_NAMESPACE}type"
 RDF_REIFIES    = f"{RDF_NAMESPACE}reifies"   # RDF 1.2 reification predicate
 
 RDFS_NAMESPACE = "http://www.w3.org/2000/01/rdf-schema#"
+
+# ── Other vocabularies (YARRRML authors metadata) ────────────────────────────
+VOID_NAMESPACE    = "http://rdfs.org/ns/void#"
+VOID_DATASET      = f"{VOID_NAMESPACE}Dataset"
+VOID_EXAMPLE_RESOURCE = f"{VOID_NAMESPACE}exampleResource"
+DCTERMS_NAMESPACE = "http://purl.org/dc/terms/"
+DCTERMS_CONTRIBUTOR = f"{DCTERMS_NAMESPACE}contributor"
+FOAF_NAMESPACE    = "http://xmlns.com/foaf/0.1/"
+FOAF_PERSON       = f"{FOAF_NAMESPACE}Person"
+FOAF_MBOX         = f"{FOAF_NAMESPACE}mbox"
+FOAF_HOMEPAGE     = f"{FOAF_NAMESPACE}homepage"
+RDFS_LABEL        = f"{RDFS_NAMESPACE}label"
