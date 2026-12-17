@@ -17,12 +17,16 @@ source/__init__.py.
 from typing import Any
 
 import duckdb
+import gzip
 import json
+import logging
 import re
+import tarfile
+import zipfile
 import pandas as pd
 import urllib.request
 import xml.etree.ElementTree as et
-from io import BytesIO
+from io import BytesIO, StringIO
 
 from jsonpath import JSONPath
 from elementpath.xpath3 import XPath3Parser
@@ -33,8 +37,14 @@ from ..constants.sources import (
     CSV, TSV, EXCEL, ODS, PARQUET, GEOPARQUET, SHP, FEATHER,
     ORC, STATA, SAS, SPSS, JSON, XML,
 )
-from ..constants.rml    import RML_QUERY
+from ..constants.rml    import (
+    RML_QUERY, RML_UTF8, RML_UTF16, RML_COMPRESSION, RML_COMPRESSION_NONE, RML_COMPRESSION_GZIP,
+    RML_COMPRESSION_ZIP, RML_COMPRESSION_TAR_XZ, RML_COMPRESSION_TAR_GZ,
+)
+from ..constants.misc   import LOGGING_NAMESPACE
 from ..utils            import normalize_hierarchical_data
+
+LOGGER = logging.getLogger(LOGGING_NAMESPACE)
 
 
 # ── Internal helpers ──────────────────────────────────────────────────────────
@@ -44,6 +54,90 @@ def _source_uri(rml_rule) -> str:
     return rml_rule.logical_source.value
 
 
+def _is_url(source: str) -> bool:
+    return source.startswith("http://") or source.startswith("https://")
+
+
+# ── RML-IO source options: encoding and compression ───────────────────────────
+
+_PYTHON_ENCODINGS = {RML_UTF8: "utf-8", RML_UTF16: "utf-16"}
+
+# the file types whose readers take rml:compression and rml:encoding
+_DECODED_SOURCE_TYPES = [CSV, TSV] + JSON + XML
+
+
+def _source_encoding(rml_rule) -> str | None:
+    """The Python codec of the rml:encoding of the source, None when it has none."""
+    encoding = rml_rule.logical_source.encoding
+    return _PYTHON_ENCODINGS[encoding] if encoding else None
+
+
+def _is_compressed(rml_rule) -> bool:
+    """Whether the source declares an rml:compression, rml:none included."""
+    return bool(rml_rule.logical_source.compression)
+
+
+def _archive_member(names: list[str], source: str) -> str:
+    """
+    The member of an archive that holds the data: its only file, or else its
+    first one, leaving out hidden files and macOS resource forks.
+    """
+    data_names = [
+        name for name in names
+        if not any(part.startswith('.') or part == '__MACOSX' for part in name.split('/'))
+    ]
+    if not data_names:
+        raise ValueError(f"The compressed source {source!r} holds no data file.")
+    if len(data_names) > 1:
+        LOGGER.warning(
+            f"The compressed source {source!r} holds several files; reading the first one, "
+            f"{data_names[0]!r}, and ignoring {data_names[1:]}."
+        )
+    return data_names[0]
+
+
+def _decompress(data: bytes, compression: str, source: str) -> bytes:
+    """The content of a source compressed with an rml:compression algorithm."""
+    try:
+        if compression == RML_COMPRESSION_NONE:
+            return data
+        if compression == RML_COMPRESSION_GZIP:
+            return gzip.decompress(data)
+        if compression == RML_COMPRESSION_ZIP:
+            with zipfile.ZipFile(BytesIO(data)) as archive:
+                names = [info.filename for info in archive.infolist() if not info.is_dir()]
+                return archive.read(_archive_member(names, source))
+        if compression in (RML_COMPRESSION_TAR_XZ, RML_COMPRESSION_TAR_GZ):
+            mode = "r:xz" if compression == RML_COMPRESSION_TAR_XZ else "r:gz"
+            with tarfile.open(fileobj=BytesIO(data), mode=mode) as archive:
+                members = {member.name: member for member in archive.getmembers() if member.isfile()}
+                return archive.extractfile(members[_archive_member(list(members), source)]).read()
+    except (OSError, EOFError, zipfile.BadZipFile, tarfile.TarError) as e:
+        raise ValueError(
+            f"The source {source!r} could not be decompressed as <{compression}> "
+            f"(its <{RML_COMPRESSION}>): {e}"
+        ) from e
+    raise ValueError(f"Unsupported <{RML_COMPRESSION}> {compression!r} of the source {source!r}.")
+
+
+def _read_source_bytes(rml_rule) -> bytes:
+    """The bytes of a file or URL source, decompressed with its rml:compression."""
+    source = _source_uri(rml_rule)
+    if _is_url(source):
+        with urllib.request.urlopen(source) as r:
+            data = r.read()
+    else:
+        data = Path(source).read_bytes()
+    if _is_compressed(rml_rule):
+        data = _decompress(data, rml_rule.logical_source.compression, source)
+    return data
+
+
+def _decode(data: bytes, encoding: str) -> str:
+    # a UTF-8 BOM, which many Windows tools write, is accepted (#377)
+    return data.decode("utf-8-sig" if encoding == "utf-8" else encoding)
+
+
 def _read_tabular_view(rml_rule) -> pd.DataFrame:
     """Execute an arbitrary SQL-over-file query via DuckDB."""
     return duckdb.query(rml_rule.logical_source.value).df()
@@ -51,12 +145,18 @@ def _read_tabular_view(rml_rule) -> pd.DataFrame:
 
 def _read_csv(rml_rule, references: list[str], file_source_type: str) -> pd.DataFrame:
     sep = "\t" if file_source_type == TSV else ","
-    source = _source_uri(rml_rule)
+    encoding = _source_encoding(rml_rule) or "utf-8"
+    if _is_compressed(rml_rule):
+        # decompressed whatever the file extension says (RML-IO rml:compression)
+        content = _read_source_bytes(rml_rule)
+        source = lambda: BytesIO(content)
+    else:
+        source = lambda: _source_uri(rml_rule)
 
     try:
         return pd.read_csv(
-            source, usecols=references, sep=sep, dtype=str,
-            encoding="utf-8", encoding_errors="strict",
+            source(), usecols=references, sep=sep, dtype=str,
+            encoding=encoding, encoding_errors="strict",
             index_col=False, engine="c",
             keep_default_na=False, na_filter=False,
         )
@@ -64,8 +164,8 @@ def _read_csv(rml_rule, references: list[str], file_source_type: str) -> pd.Data
         # Declared separator didn't match the actual file (issue #81) —
         # fall back to delimiter auto-detection via the Python engine.
         return pd.read_csv(
-            source, usecols=references, sep=None, dtype=str,
-            encoding="utf-8", encoding_errors="strict",
+            source(), usecols=references, sep=None, dtype=str,
+            encoding=encoding, encoding_errors="strict",
             index_col=False, engine="python",
             keep_default_na=False, na_filter=False,
         )
@@ -225,8 +325,13 @@ def explode_filter_references(json_df: pd.DataFrame, filter_references: list[str
 def load_json_source(rml_rule) -> Any:
     """The parsed JSON document of the logical source of *rml_rule*."""
     source = _source_uri(rml_rule)
+    encoding = _source_encoding(rml_rule)
 
-    if source.startswith("http://") or source.startswith("https://"):
+    if encoding or _is_compressed(rml_rule):
+        # RML-IO rml:encoding and rml:compression
+        data = _read_source_bytes(rml_rule)
+        return json.loads(_decode(data, encoding) if encoding else data)
+    if _is_url(source):
         with urllib.request.urlopen(source) as r:
             return json.loads(r.read())
     # Read as bytes, so that the encoding is detected and a UTF-8 BOM, which
@@ -290,19 +395,34 @@ def _read_json(rml_rule, references: list[str]) -> pd.DataFrame:
 def _read_xml(rml_rule, references):
     source = _source_uri(rml_rule)
     iterator = rml_rule.logical_source.iterator
+    # the rml:namespace declarations of an rml:XPathReferenceFormulation
+    xpath_namespaces = rml_rule.logical_source.xpath_namespaces
+    declared_namespaces = json.loads(xpath_namespaces) if xpath_namespaces else None
+    encoding = _source_encoding(rml_rule)
 
-    if source.startswith("http://") or source.startswith("https://"):
+    if encoding or _is_compressed(rml_rule):
+        # RML-IO rml:encoding and rml:compression
+        data = _read_source_bytes(rml_rule)
+        if encoding:
+            xml_file = StringIO(_decode(data, encoding))
+        elif _is_url(source):
+            xml_file = BytesIO(data)
+        else:
+            xml_file = StringIO(data.decode('utf-8'))
+        with xml_file:
+            return _parse_xml_file(xml_file, iterator, references, declared_namespaces)
+    elif _is_url(source):
         with urllib.request.urlopen(source) as xml_url:
             xml_string = xml_url.read()
         # Turn into file object for compatibility with iterparse
         with BytesIO(xml_string) as xml_file:
-            return _parse_xml_file(xml_file, iterator, references)
+            return _parse_xml_file(xml_file, iterator, references, declared_namespaces)
     else:
         with Path(source).open(encoding='utf-8') as xml_file:
-            return _parse_xml_file(xml_file, iterator, references)
+            return _parse_xml_file(xml_file, iterator, references, declared_namespaces)
 
 
-def _parse_xml_file(xml_file, iterator, references):
+def _parse_xml_file(xml_file, iterator, references, declared_namespaces=None):
 
     # Collect namespaces from XML document
     namespaces = {}
@@ -311,6 +431,10 @@ def _parse_xml_file(xml_file, iterator, references):
             namespaces[element[0]] = element[1]
         elif event == "end":
             el = element
+    if declared_namespaces:
+        # the prefixes the mapping declares (rml:namespace) take precedence over
+        # those of the document for its iterator and references
+        namespaces.update(declared_namespaces)
     parsed = et.ElementTree(el)
     xml_root = parsed.getroot()
     xpath_result = elementpath.iter_select(xml_root, iterator, namespaces=namespaces, parser=XPath3Parser)
@@ -380,6 +504,14 @@ class FileAdapter:
     ) -> pd.DataFrame:
         refs = list(references)
         source_format = rml_rule.logical_source.format_
+
+        compression = rml_rule.logical_source.compression
+        if compression and compression != RML_COMPRESSION_NONE and source_format not in _DECODED_SOURCE_TYPES:
+            raise ValueError(
+                f"The source {rml_rule.logical_source.value!r} of triples map {rml_rule.triples_map_id} "
+                f"declares <{RML_COMPRESSION}> <{compression}>, which is only supported for CSV, TSV, "
+                f"JSON and XML sources."
+            )
 
         if rml_rule.logical_source.value_type == RML_QUERY:
             return _read_tabular_view(rml_rule)

@@ -100,13 +100,29 @@ class TermMap:
 
 @dataclass(slots=True)
 class LogicalSource:
-    """Represents an rml:LogicalSource block."""
+    """
+    Represents an rml:LogicalSource block.
+
+    RML-IO source options (``None`` when the source description has none):
+
+    null_values : the ``rml:null`` values of the source, as a JSON array of
+        strings (JSON, so that a single empty string is told apart from none).
+    encoding : the ``rml:encoding`` IRI (``rml:UTF-8``, ``rml:UTF-16``).
+    compression : the ``rml:compression`` IRI (``rml:none``, ``rml:gzip``, …).
+    xpath_namespaces : the ``rml:namespace`` declarations of an
+        ``rml:XPathReferenceFormulation``, as a JSON object from prefix to
+        namespace URL.
+    """
     format_: str     # RDB, CSV, JSON, XML, PARQUET, …
     value_type: str  # rml:query, rml:tableName, rml:source
     value: str       # file path, table name, SPARQL endpoint URL, …
     config_section_name: str        # config-file section name
     iterator: Optional[str] = None
     reference_formulation: Optional[str] = None
+    null_values: Optional[str] = None
+    encoding: Optional[str] = None
+    compression: Optional[str] = None
+    xpath_namespaces: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
