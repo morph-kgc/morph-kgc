@@ -9,17 +9,14 @@ import rdflib
 from morph_kgc.constants import RML_BLANK_NODE, RML_SUBJECT_MAP, RML_TERM_TYPE
 
 
-@pytest.mark.xfail(reason='needs track E2b', strict=False)
 def test_yarrrml2_subjectless(yarrrml2):
     yarrrml2.assert_output(__file__)
 
 
-@pytest.mark.xfail(reason='needs track E2b', strict=False)
 def test_yarrrml2_subjectless_legacy(yarrrml2):
     yarrrml2.assert_output(__file__, 'mapping_legacy.yml', 'output_legacy.nq')
 
 
-@pytest.mark.xfail(reason='needs track E2a and E2b', strict=False)
 def test_yarrrml2_subjectless_condition(yarrrml2):
     yarrrml2.assert_output(__file__, 'mapping_condition.yml', 'output_condition.nq')
 

@@ -11,7 +11,6 @@ import rdflib
 from morph_kgc.constants import (RML_COMPRESSION, RML_COMPRESSION_GZIP, RML_ENCODING, RML_NULL, RML_UTF16)
 
 
-@pytest.mark.xfail(reason='needs track E1', strict=False)
 def test_yarrrml2_source_options(yarrrml2):
     yarrrml2.assert_output(__file__)
 
