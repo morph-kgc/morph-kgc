@@ -1,0 +1,9 @@
+# a ~ that is not a term type stays in the IRI, and \$( is the constant $( as in Morph-KGC 2.11.0
+prefixes: {ex: http://example.com/}
+mappings:
+  person:
+    sources: people.csv~csv
+    s: http://example.org/~john/$(id)
+    po:
+      - [http://example.org/~john/p, http://example.org/~john/o]
+      - [ex:escaped, 'a\$(id)']

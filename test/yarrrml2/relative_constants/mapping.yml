@@ -1,0 +1,22 @@
+# the returned RML rules write the relative constant IRIs resolved against the base of their mapping
+# or of the document, so that serialized they give the triples that execution gives
+prefixes:
+  ex: http://example.com/
+  rel: people/
+base: http://example.com/base/
+mappings:
+  document_base:
+    sources: people.csv~csv
+    s: rel:$(id)
+    po:
+      - [rel:name, rel:object]
+      - [ex:iri, rel:x~iri]
+      - [a, Thing]
+      - [ex:number, {value: 42, type: iri}]
+    graphs: rel:graph
+  mapping_base:
+    base: http://example.org/other/
+    sources: people.csv~csv
+    s: rel:$(id)
+    po:
+      - [a, Thing]

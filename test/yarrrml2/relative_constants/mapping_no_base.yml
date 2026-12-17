@@ -1,0 +1,9 @@
+# without any base, the constant IRIs stay relative
+prefixes:
+  rel: people/
+mappings:
+  no_base:
+    sources: people.csv~csv
+    s: http://example.com/$(id)
+    po:
+      - [a, Thing]

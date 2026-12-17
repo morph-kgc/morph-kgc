@@ -1,0 +1,4 @@
+<http://example.com/boolean/1> <http://example.com/false> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.com/boolean/1> <http://example.com/list> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.com/boolean/1> <http://example.com/list> "x" .
+<http://example.com/boolean/1> <http://example.com/true> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .

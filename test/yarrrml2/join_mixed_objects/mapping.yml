@@ -1,0 +1,16 @@
+# a join next to other objects of the same predicate-object combination keeps its triples
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(ID)
+    po:
+      - p: [ex:k, ex:l]
+        o:
+          - {mapping: project, condition: [$(ID), $(ID)]}
+          - ex:constant
+          - $(name)
+  project:
+    sources: projects.csv~csv
+    s: ex:project/$(ID)

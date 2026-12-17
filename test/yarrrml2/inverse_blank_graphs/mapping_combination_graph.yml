@@ -1,0 +1,11 @@
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    po:
+      - p: ex:memberOf
+        inversepredicates: ex:hasMember
+        o: ex:team/$(team)
+        g: {type: blank}

@@ -1,0 +1,12 @@
+# s p o and o ip s must be in the same graphs, but a blank node without a value is a fresh graph
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    graphs: null
+    po:
+      - p: ex:memberOf
+        inversepredicates: ex:hasMember
+        o: ex:team/$(team)
