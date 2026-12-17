@@ -1,0 +1,35 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+
+# the films of the reviews are matched case-insensitively: only the function
+# values of both sides are equal
+ex:Film a rml:NonAssertedTriplesMap ;
+  rml:logicalSource [ rml:source "test/join-function-conditions/films.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [
+    rml:termType rml:IRI ;
+    rml:functionExecution [
+      rml:function grel:toUpperCase ;
+      rml:input [ rml:parameter grel:valueParameter ; rml:inputValueMap [ rml:template "http://f/{label}" ] ]
+    ]
+  ] .
+
+ex:Review a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/join-function-conditions/reviews.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://r/{review}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:film ;
+    rml:objectMap [
+      rml:parentTriplesMap ex:Film ;
+      rml:joinCondition [
+        rml:childMap [ rml:functionExecution [
+          rml:function grel:toLowerCase ;
+          rml:input [ rml:parameter grel:valueParameter ; rml:inputValueMap [ rml:reference "film" ] ]
+        ] ] ;
+        rml:parentMap [ rml:functionExecution [
+          rml:function grel:toLowerCase ;
+          rml:input [ rml:parameter grel:valueParameter ; rml:inputValueMap [ rml:reference "film" ] ]
+        ] ]
+      ]
+    ]
+  ] .

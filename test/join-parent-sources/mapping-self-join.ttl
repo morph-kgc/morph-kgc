@@ -1,0 +1,18 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# the child reads one of the sources of the parent: the join is not a self-join
+ex:Parent a rml:NonAssertedTriplesMap ;
+  rml:logicalSource [
+    rml:source "test/join-parent-sources/parent_a.csv", "test/join-parent-sources/parent_b.csv" ;
+    rml:referenceFormulation rml:CSV
+  ] ;
+  rml:subjectMap [ rml:template "http://example.com/p/{name}" ] .
+
+ex:Child a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/join-parent-sources/parent_a.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://example.com/c/{id}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:rel ;
+    rml:objectMap [ rml:parentTriplesMap ex:Parent ; rml:joinCondition [ rml:child "id" ; rml:parent "id" ] ]
+  ] .

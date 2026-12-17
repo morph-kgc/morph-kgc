@@ -36,16 +36,20 @@ def join_pairs(join_conditions: list[JoinCondition]) -> tuple[list[str], list[st
 
 def join_column(value: str, value_type: str) -> str:
     """The column of one side of a join condition: the reference itself, or the
-    column that merge_data computes for a template or a constant."""
+    column that merge_data computes for a template, a constant or a function
+    execution."""
     return value if value_type == RML_REFERENCE else f"__join__{value_type}__{value}"
 
 
-def join_side_references(value: str, value_type: str) -> list[str]:
-    """The source references one side of a join condition reads."""
+def join_side_references(value: str, value_type: str, rml_mapping: RMLMapping | None = None) -> list[str]:
+    """The source references one side of a join condition reads (those of the
+    function execution, nested ones included, when it is one)."""
     if value_type == RML_TEMPLATE:
         return get_references_in_template(value)
     if value_type == RML_REFERENCE:
         return [value]
+    if value_type == RML_EXECUTION and rml_mapping is not None:
+        return [ref for ref, _ in _uses_from_fnml(rml_mapping, value)]
     return []
 
 
@@ -134,7 +138,7 @@ def _reference_uses(
                 # the base triples map is read from its own logical source, so
                 # only the child side of the join comes from this rule's data
                 for jc in om.join_conditions:
-                    uses.extend((ref, False) for ref in join_side_references(jc.child_value, jc.child_type))
+                    uses.extend((ref, False) for ref in join_side_references(jc.child_value, jc.child_type, rml_mapping))
             else:
                 # same logical iteration: the base triples map's term maps are
                 # evaluated on this rule's own data, so every reference of
@@ -148,7 +152,7 @@ def _reference_uses(
                 # only need the join child-side columns here; parent-side
                 # columns are collected separately when loading parent_data
                 for jc in om.join_conditions:
-                    uses.extend((ref, False) for ref in join_side_references(jc.child_value, jc.child_type))
+                    uses.extend((ref, False) for ref in join_side_references(jc.child_value, jc.child_type, rml_mapping))
             else:
                 # same logical source, row-aligned: parent's subject-map
                 # references must be present in THIS rule's own data
@@ -188,6 +192,7 @@ def null_tolerant_references(
 
 def collect_parent_references_in_join_conditions(
     join_conditions: list[JoinCondition],
+    rml_mapping: RMLMapping | None = None,
 ) -> set[str]:
     """
     Return the set of parent references used in the given join conditions.
@@ -198,6 +203,6 @@ def collect_parent_references_in_join_conditions(
     refs: set[str] = set()
 
     for jc in join_conditions:
-        refs.update(join_side_references(jc.parent_value, jc.parent_type))
+        refs.update(join_side_references(jc.parent_value, jc.parent_type, rml_mapping))
 
     return refs
