@@ -1,0 +1,7 @@
+prefixes: {ex: http://example.com/}
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:$(id)
+    po:
+      - {p: ex:name, o: {value: x, language: [en, nl]}}

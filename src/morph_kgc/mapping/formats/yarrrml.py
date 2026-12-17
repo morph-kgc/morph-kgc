@@ -1727,6 +1727,10 @@ def _write_function(graph, node, term, prefixes, label, base=None):
         parameter_map = rdflib.BNode()
         graph.add((input_node, _iri(RML_PARAMETER_MAP), parameter_map))
         graph.add((parameter_map, _iri(RML_CONSTANT), _iri(_parameter_iri(parameter['parameter'], function_iri))))
+        if isinstance(parameter.get('value'), list):
+            raise ValueError(f'The parameter `{parameter["parameter"]}` of the function `{term["function"]}` in '
+                             f'{label} has the value `{parameter["value"]}`, which is a YAML sequence and not an '
+                             f'expression or a function.')
         value = _term_description(parameter.get('value'), label)
         if parameter.get('type'):
             value['type'] = parameter['type']
@@ -1740,6 +1744,17 @@ def _write_term(graph, holder, property_, term, position, prefixes, rdf_type=Fal
     resolved against: the returned RML rules (as_rml) need it, and Morph-KGC does not resolve the
     constant IRIs of every position (graphs) when it executes the rules.
     """
+    position_name = _POSITION_NAMES.get(position, position)
+    if 'function' not in term and term.get('value') is not None and not _is_scalar(term['value']):
+        raise ValueError(f'The {position_name} of {label} has the value `{term["value"]}`, which is a YAML '
+                         f'{"sequence" if isinstance(term["value"], list) else "mapping"} and not an expression.')
+    for key in ('datatype', 'language'):
+        if isinstance(term.get(key), list):
+            raise ValueError(f'The {position_name} of {label} has the {key} `{term[key]}`, which is a YAML '
+                             f'sequence and not one {key}.')
+    if term.get('language') is not None and term.get('datatype') is not None:
+        raise ValueError(f'The {position_name} of {label} has both a language and a datatype, a literal has '
+                         f'only one of them.')
     node = rdflib.BNode()
     graph.add((holder, property_, node))
     term_type = _expression_type(term, position, rdf_type, label)
