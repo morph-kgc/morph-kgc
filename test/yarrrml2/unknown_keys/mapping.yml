@@ -1,0 +1,33 @@
+# a key that neither YARRRML 2 nor an extension defines is ignored with a warning, at every position
+# (PR #419). The misspelled `pos` generates no triples
+prefixes:
+  ex: http://example.com/
+  grel: http://users.ugent.be/~bjdmeest/function/grel.ttl#
+rootUnknown: 1
+sources:
+  people: {access: people.csv, referenceFormulation: csv, sourceUnknown: x}
+mappings:
+  person:
+    sources: people
+    mappingUnknown: 1
+    s: {value: ex:$(id), subjectUnknown: 1}
+    pos: [[ex:misspelled, y]]
+    po:
+      - p: {value: ex:name, predicateUnknown: 1}
+        o: {value: $(name), objectUnknown: 1}
+        combinationUnknown: 1
+      - p: ex:upper
+        o:
+          function: grel:toUpperCase
+          functionUnknown: 1
+          parameters:
+            - {parameter: grel:valueParameter, value: $(name), parameterUnknown: 1}
+      - p: ex:condition
+        o: x
+        condition: {function: equal, parameters: [[str1, $(name)], [str2, Ann]], conditionUnknown: 1}
+  inline:
+    sources:
+      - {access: people.csv, referenceFormulation: csv, inlineSourceUnknown: x}
+    s: ex:inline/$(id)
+    g: {value: ex:graph, graphUnknown: 1}
+    po: [[ex:name, $(name)]]

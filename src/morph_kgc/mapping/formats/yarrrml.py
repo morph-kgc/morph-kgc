@@ -287,6 +287,101 @@ def _normalize_yarrrml_key_names(document):
     return result
 
 
+# ── Unknown keys ─────────────────────────────────────────────────────────────
+
+# the keys of each position of a YARRRML document (after the short keys are replaced by their long
+# key): those of YARRRML 2, of its extensions (remote files, Web of Things, views) and of older
+# Morph-KGC documents (external, query, table, queryFormulation, the type, language and datatype of a
+# predicate-object combination). YARRRML 2: a processor SHOULD warn about any other key (PR #419)
+_ROOT_KEYS = frozenset({'prefixes', 'base', 'ruleBase', 'sources', 'targets', 'mappings', 'authors', 'external'})
+_SOURCE_KEYS = frozenset({
+    'access', 'type', 'referenceFormulation', 'iterator', 'delimiter', 'encoding', 'compression', 'nullValues',
+    'root', 'namespaces', 'credentials', 'query', 'table', 'queryFormulation',
+    'viewOn', 'fields', 'leftJoin', 'innerJoin', 'annotations', 'contentType', 'operationType', 'security',
+})
+_MAPPING_KEYS = frozenset({'sources', 'subjects', 'predicateobjects', 'graphs', 'condition', 'base'})
+_PREDICATE_OBJECT_KEYS = frozenset({'predicates', 'objects', 'graphs', 'inversepredicates', 'condition', 'type',
+                                    'language', 'datatype', 'targets'})
+# a subject, predicate, object, graph, datatype or language, also one with a function
+_TERM_KEYS = frozenset({'value', 'type', 'datatype', 'language', 'function', 'parameters', 'return', 'condition',
+                        'targets', 'mappings'})
+# a function of a condition
+_FUNCTION_KEYS = frozenset({'function', 'parameters', 'return'})
+_PARAMETER_KEYS = frozenset({'parameter', 'value', 'type', 'from'})
+
+
+def _warn_unknown_keys(document):
+    """Warn about every key that neither YARRRML 2 nor an extension defines, as the key is ignored."""
+
+    def check(value, keys, where):
+        for key in value:
+            if key not in keys:
+                LOGGER.warning(f'Found the unknown key `{key}` {where}, it is ignored.')
+
+    def source(value, where):
+        if isinstance(value, list):
+            for item in value:
+                source(item, where)
+        elif isinstance(value, dict):
+            check(value, _SOURCE_KEYS, where)
+
+    def parameters(value, label):
+        for parameter in _as_list(value):
+            if isinstance(parameter, dict):
+                check(parameter, _PARAMETER_KEYS, f'in a function parameter of {label}')
+                term(parameter.get('value'), label)
+            elif isinstance(parameter, list):
+                for item in parameter[1:]:
+                    term(item, label)
+
+    def condition(value, label):
+        for item in _as_list(value):
+            if isinstance(item, dict):
+                check(item, _FUNCTION_KEYS, f'in a condition of {label}')
+                parameters(item.get('parameters'), label)
+            elif isinstance(item, list):
+                for expression in item:
+                    term(expression, label)
+
+    def term(value, label, position='term'):
+        if isinstance(value, list):
+            for item in value:
+                term(item, label, position)
+        elif isinstance(value, dict):
+            check(value, _TERM_KEYS, f'in the {"function" if "function" in value else position} of {label}')
+            parameters(value.get('parameters'), label)
+            condition(value.get('condition'), label)
+            for key in ('datatype', 'language'):
+                if isinstance(value.get(key), dict):
+                    term(value[key], label, key)
+
+    check(document, _ROOT_KEYS, 'at the root of the YARRRML document')
+    if isinstance(document.get('sources'), dict):
+        for name, value in document['sources'].items():
+            source(value, f'in the YARRRML source `{name}`')
+    for name, mapping in (document.get('mappings') or {}).items():
+        if not isinstance(mapping, dict):
+            continue
+        label = f'the YARRRML mapping `{name}`'
+        check(mapping, _MAPPING_KEYS, f'in {label}')
+        source(mapping.get('sources'), f'in a source of {label}')
+        condition(mapping.get('condition'), label)
+        for key, position in (('subjects', 'subject'), ('graphs', 'graph')):
+            term(mapping.get(key), label, position)
+        for po in _as_list(mapping.get('predicateobjects')):
+            if isinstance(po, dict):
+                check(po, _PREDICATE_OBJECT_KEYS, f'in a predicate-object combination of {label}')
+                condition(po.get('condition'), label)
+                for key, position in (('predicates', 'predicate'), ('inversepredicates', 'predicate'),
+                                      ('objects', 'object'), ('graphs', 'graph')):
+                    term(po.get(key), label, position)
+                for key in ('datatype', 'language'):
+                    if isinstance(po.get(key), dict):
+                        term(po[key], label, key)
+            elif isinstance(po, list):
+                term(po, label)
+
+
 def _add_default_prefixes(mappings):
     default_prefixes = {
         'rml': RML_NAMESPACE,
@@ -758,14 +853,24 @@ def _normalize_yarrrml_mapping(mappings, prefixes):
                     else:
                         mapping_value['predicateobjects']['objects'] = {'value': mapping_value['predicateobjects']['objects']}
                 elif isinstance(mapping_value['predicateobjects']['objects'], bool):
-                    # a YAML boolean is an xsd:boolean literal, as on the YARRRML 2 translator
-                    mapping_value['predicateobjects']['objects'] = {
-                        'value': mapping_value['predicateobjects']['objects'], 'datatype': XSD_BOOLEAN}
+                    # a YAML boolean, its datatype is added below
+                    mapping_value['predicateobjects']['objects'] = {'value': mapping_value['predicateobjects']['objects']}
 
             # type, datatype, language defined in the predicateobject level (example 68 YARRRML spec)
             for property in ['type', 'datatype', 'language']:
                 if property in mapping_value['predicateobjects']:
                     mapping_value['predicateobjects']['objects'][property] = mapping_value['predicateobjects'][property]
+
+            # a YAML boolean or number as the value of an object without datatype, language or another
+            # term type is an xsd:boolean, xsd:integer or xsd:double literal, as on the YARRRML 2
+            # translator. A number has the lexical form that the YAML constructor gives it
+            objects = mapping_value['predicateobjects'].get('objects')
+            if (type(objects) is dict and 'function' not in objects and 'datatype' not in objects
+                    and 'language' not in objects and objects.get('type', 'literal') == 'literal'):
+                if isinstance(objects.get('value'), bool):
+                    objects['datatype'] = XSD_BOOLEAN
+                elif _is_number(objects.get('value')):
+                    objects['datatype'] = objects['value'].datatype
 
     #############################################################################
     ############################ FUNCTIONS ######################################
@@ -1157,6 +1262,14 @@ def _is_scalar(value):
     return isinstance(value, (str, int, float, bool))
 
 
+def _scalar_text(value):
+    # the text of a scalar in an IRI, a template or a name: a YAML boolean is true or false, the
+    # lexical form of an xsd:boolean, and not Python's True or False
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    return str(value)
+
+
 # ── Names ────────────────────────────────────────────────────────────────────
 
 def _absolute_iri(value):
@@ -1206,14 +1319,15 @@ def _source_type(source):
 
 def _is_real_database(source):
     # a database that Morph-KGC connects to with the db_url of the configuration, and not a DuckDB
-    # query over files
-    return ('credentials' in source or _source_type(source) in _DATABASE_SOURCE_TYPES
+    # query over files. Any type other than localfile and remotefile is a database in YARRRML 2,
+    # also one that is not in its table of database types (see _source_descriptions)
+    source_type = _source_type(source)
+    return ('credentials' in source or (source_type is not None and source_type not in _FILE_SOURCE_TYPES)
             or str(source.get('access', '')).lower().startswith('jdbc:'))
 
 
 def _is_database_source(source):
-    # a remotefile or localfile type is a file, whatever its access; an unknown type is ignored
-    # (see _source_descriptions), only a database type makes the source a database
+    # a remotefile or localfile type is a file, whatever its access; any other type is a database
     return ('query' in source or 'table' in source or _is_real_database(source)
             or str(source.get('referenceFormulation', '')).lower() in _DATABASE_FORMULATIONS)
 
@@ -1258,8 +1372,10 @@ def _source_descriptions(value, label, *, named=False):
         raise ValueError(f'The YARRRML source {label} must be a YAML mapping or a source shortcut.')
     source_type = _source_type(value)
     if source_type is not None and source_type not in _FILE_SOURCE_TYPES + _DATABASE_SOURCE_TYPES:
+        # YARRRML 2: another value is a database type too, without a JDBC driver, and SHOULD warn
         LOGGER.warning(f'Found the unknown type `{value["type"]}` in the YARRRML source {label}, which is '
-                       f'ignored. Known types are: {", ".join(_FILE_SOURCE_TYPES + _DATABASE_SOURCE_TYPES)}.')
+                       f'treated as a database of unknown kind, without a JDBC driver. Known types are: '
+                       f'{", ".join(_FILE_SOURCE_TYPES + _DATABASE_SOURCE_TYPES)}.')
     if _is_database_source(value):
         return [dict(value)]
 
@@ -1314,9 +1430,10 @@ def _write_database_source(graph, node, source, label):
     query, table, iterator = source.get('query'), source.get('table'), source.get('iterator')
     if formulation is not None:
         formulation = _valid_formulation(formulation, label)
-    if query is None and table is None and iterator is not None and formulation != 'cypher':
+    if query is None and table is None and iterator is not None and formulation not in ('cypher', 'jsonpath', 'xpath'):
         # YARRRML 2 gives the query (sql2008query, the default) or the table (sql2008table) of a
-        # database as its iterator
+        # database as its iterator. The iterator of a database with the reference formulation
+        # cypher, jsonpath or xpath (of an unknown type, such as a document store) stays one
         if formulation == 'sql2008table':
             table = iterator
         else:
@@ -1432,11 +1549,7 @@ def _term_description(value, label='YARRRML mapping'):
 
 def _po_description(value, mapping_name):
     if isinstance(value, dict):
-        allowed = {'predicates', 'objects', 'graphs', 'inversepredicates', 'condition',
-                   'type', 'language', 'datatype', 'targets'}
-        for key in value.keys() - allowed:
-            LOGGER.warning(f'Unknown key `{key}` in a predicate-object combination of the YARRRML mapping '
-                           f'`{mapping_name}`, it is ignored.')
+        # its unknown keys are warned about when the document is loaded (_warn_unknown_keys)
         return value
     if not isinstance(value, list) or len(value) not in (2, 3):
         raise ValueError(f'A predicate-object shortcut of the YARRRML mapping `{mapping_name}` takes a predicate, '
@@ -1544,7 +1657,7 @@ def _write_expression(graph, node, value, term_type, default_term_type, *, predi
 
     if term_type == RML_BLANK_NODE:
         raise ValueError(f'The {_POSITION_NAMES.get(position, position)} of {label} is a blank node, and a '
-                         f'blank node cannot have the constant value `{value}`.')
+                         f'blank node cannot have the constant value `{_scalar_text(value)}`.')
     if term_type == RML_LITERAL:
         if isinstance(value, bool):
             lexical_form, datatype = ('true' if value else 'false'), _iri(XSD_BOOLEAN)
@@ -1559,7 +1672,7 @@ def _write_expression(graph, node, value, term_type, default_term_type, *, predi
         else:
             constant = rdflib.Literal(lexical_form, datatype=datatype, normalize=False)
     else:
-        constant = _iri(RDF_TYPE if predicate and value == 'a' else _resolve_iri(str(value), base))
+        constant = _iri(RDF_TYPE if predicate and value == 'a' else _resolve_iri(_scalar_text(value), base))
     graph.add((node, _iri(RML_CONSTANT), constant))
 
 
@@ -1650,7 +1763,11 @@ def _conditioned_term(term, conditions, term_type, label='YARRRML mapping', posi
         if term.get('value') is None:
             raise ValueError(f'The condition of the {_POSITION_NAMES.get(position, position)} of {label} needs a '
                              f'term with a value, a blank node without a value cannot have one.')
-        any_true = {'parameter': GREL_ANY_TRUE, 'value': term['value']}
+        value = term['value']
+        if position == 'predicates' and value == 'a':
+            # the short form of rdf:type, as _write_expression writes it without a condition
+            value = RDF_TYPE
+        any_true = {'parameter': GREL_ANY_TRUE, 'value': value}
         if term_type in _IRI_TERM_TYPES:
             # the value map of the input generates the IRI, percent-encoding a template and resolving
             # a relative IRI against the base IRI, as the term map would without the condition
@@ -1702,6 +1819,10 @@ def _write_function(graph, node, term, prefixes, label, base=None):
         parameter_map = rdflib.BNode()
         graph.add((input_node, _iri(RML_PARAMETER_MAP), parameter_map))
         graph.add((parameter_map, _iri(RML_CONSTANT), _iri(_parameter_iri(parameter['parameter'], function_iri))))
+        if isinstance(parameter.get('value'), list):
+            raise ValueError(f'The parameter `{parameter["parameter"]}` of the function `{term["function"]}` in '
+                             f'{label} has the value `{parameter["value"]}`, which is a YAML sequence and not an '
+                             f'expression or a function.')
         value = _term_description(parameter.get('value'), label)
         if parameter.get('type'):
             value['type'] = parameter['type']
@@ -1715,6 +1836,17 @@ def _write_term(graph, holder, property_, term, position, prefixes, rdf_type=Fal
     resolved against: the returned RML rules (as_rml) need it, and Morph-KGC does not resolve the
     constant IRIs of every position (graphs) when it executes the rules.
     """
+    position_name = _POSITION_NAMES.get(position, position)
+    if 'function' not in term and term.get('value') is not None and not _is_scalar(term['value']):
+        raise ValueError(f'The {position_name} of {label} has the value `{term["value"]}`, which is a YAML '
+                         f'{"sequence" if isinstance(term["value"], list) else "mapping"} and not an expression.')
+    for key in ('datatype', 'language'):
+        if isinstance(term.get(key), list):
+            raise ValueError(f'The {position_name} of {label} has the {key} `{term[key]}`, which is a YAML '
+                             f'sequence and not one {key}.')
+    if term.get('language') is not None and term.get('datatype') is not None:
+        raise ValueError(f'The {position_name} of {label} has both a language and a datatype, a literal has '
+                         f'only one of them.')
     node = rdflib.BNode()
     graph.add((holder, property_, node))
     term_type = _expression_type(term, position, rdf_type, label)
@@ -1816,7 +1948,7 @@ def _translate_rules(document, prefixes, mapping_dir):
     used_names = set()
 
     def rule_id(name):
-        local = _rule_name(str(name))
+        local = _rule_name(_scalar_text(name))
         if local in used_names:
             raise ValueError(f'Duplicate YARRRML rule name `{local}`.')
         used_names.add(local)
@@ -1829,7 +1961,7 @@ def _translate_rules(document, prefixes, mapping_dir):
     for name, value in root_sources.items():
         sources = _source_descriptions(value, f'`{name}`', named=True)
         if as_rml:
-            nodes = [rule_id(name if len(sources) == 1 else f'{name}_{i}') for i in range(len(sources))]
+            nodes = [rule_id(name if len(sources) == 1 else f'{_scalar_text(name)}_{i}') for i in range(len(sources))]
         else:
             # executed rules write the sources as blank nodes, as Morph-KGC 2.11.0 did, so that a source
             # never takes the IRI of a rule, and the sources of two YARRRML files never merge
@@ -1878,7 +2010,7 @@ def _translate_rules(document, prefixes, mapping_dir):
                 elif conditions:
                     subject['condition'] = conditions
                 index = len(rules[name])
-                iri = rule_id(name if len(sources or [None]) * len(subjects) == 1 else f'{name}_{index}')
+                iri = rule_id(name if len(sources or [None]) * len(subjects) == 1 else f'{_scalar_text(name)}_{index}')
                 rules[name].append({'iri': iri, 'source': source, 'subject': subject,
                                     'base': mapping.get('base', document.get('base')), 'graphs': graphs,
                                     'predicate_conditions': predicate_conditions})
@@ -2036,7 +2168,7 @@ def _translate_rules(document, prefixes, mapping_dir):
                     # the conditions of the predicate-object combination hold for the inverse triples too
                     inverse_conditions = _condition_items(po.get('condition'))
                 for index, (source, subject, base) in enumerate(targets):
-                    local_name = f'{name}_inverse_{inverse_index}'
+                    local_name = f'{_scalar_text(name)}_inverse_{inverse_index}'
                     iri = rule_id(local_name if len(targets) == 1 else f'{local_name}_{index}')
                     add_subject(iri, source, subject, base, mapping_rules[0]['graphs'], label)
                     pom = add_pom(iri, inverses, graphs, inverse_conditions, label, base)
@@ -2151,6 +2283,7 @@ def load_yarrrml(yarrrml_file, *, as_rml=False):
         raise ValueError(f'The YARRRML document `{yarrrml_file}` must be a YAML mapping.')
 
     document = _normalize_yarrrml_key_names(document)
+    _warn_unknown_keys(document)
     if document.get('prefixes', {}) is None:
         document.pop('prefixes')
     if any(not prefix or str(prefix).endswith('.') for prefix in document.get('prefixes', {})):
