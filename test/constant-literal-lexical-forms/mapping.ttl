@@ -1,0 +1,15 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# constant literals keep the lexical form written in the mapping
+<#TM> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/constant-literal-lexical-forms/data.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap [ rml:template "http://example.com/{id}" ] ;
+    rml:predicateObjectMap
+        [ rml:predicate ex:double ; rml:objectMap [ rml:constant "1.50"^^xsd:double ] ] ,
+        [ rml:predicate ex:plus ; rml:objectMap [ rml:constant "+12"^^xsd:integer ] ] ,
+        [ rml:predicate ex:zero ; rml:objectMap [ rml:constant "012"^^xsd:integer ] ] ,
+        [ rml:predicate ex:decimal ; rml:objectMap [ rml:constant 2.50 ] ] ,
+        [ rml:predicate ex:boolean ; rml:objectMap [ rml:constant "1"^^xsd:boolean ] ] ,
+        [ rml:predicate ex:object ; rml:object "0.10"^^xsd:decimal ] .

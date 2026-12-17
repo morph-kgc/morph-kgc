@@ -49,3 +49,8 @@ FILE_SOURCE_TYPES = (
 )
 DATA_SOURCE_TYPES = [RDB] + [PGDB] + FILE_SOURCE_TYPES
 IN_MEMORY_TYPES   = [PYTHON_SOURCE, DATAFRAME, DICTIONARY, JSON_STRING]
+
+# sd:name of an in-memory source (rml:source [ sd:name "variable" ]): the name of
+# the Python object given to the library API
+SD_NAMESPACE = "https://w3id.org/okn/o/sd#"
+SD_NAME      = f"{SD_NAMESPACE}name"

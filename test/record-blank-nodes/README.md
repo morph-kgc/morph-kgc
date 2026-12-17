@@ -15,6 +15,7 @@ different blank nodes. Sources without a stable record order (databases,
 | `json` | records missing different keys, a null, an array value, an empty record |
 | `xml` | missing elements and attributes, repeated elements, an empty record |
 | `join` | a subjectless parent of a join with another file, of a self-join, and of a referencing object map without join condition |
+| `shared-term-map` | a subject map node shared by two triples maps over different files (each keeps its own blank nodes), and a self-join to one of them |
 | `graph-object` | graph and object maps without expression |
 | `in-memory` | pandas DataFrame and dictionary sources |
 | `unsupported-source` | the error for a database table and an `rml:query` |

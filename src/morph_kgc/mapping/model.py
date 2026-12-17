@@ -194,6 +194,9 @@ class RMLMapping:
     rules:            list[RMLRule]      = field(default_factory=list)
     fnml_executions:  dict[str, FNMLExecution] = field(default_factory=dict)
     http_api_entries: list[HTTPAPIEntry] = field(default_factory=list)
+    # copy of a function execution (made for the term maps selecting another
+    # output with rml:return) -> the execution of the mapping it copies
+    execution_origins: dict[str, str] = field(default_factory=dict)
 
     def __len__(self):  return len(self.rules)
     def __iter__(self): return iter(self.rules)
