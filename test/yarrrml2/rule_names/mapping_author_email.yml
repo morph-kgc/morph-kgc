@@ -1,0 +1,7 @@
+# an author email cannot contain whitespace
+authors:
+  - Jane Doe <jane doe@example.com>
+mappings:
+  person:
+    sources: a.csv~csv
+    s: http://example.com/$(id)

@@ -1,0 +1,7 @@
+# invalid: namespaces with another reference formulation than xpath
+mappings:
+  person:
+    sources:
+      access: data.csv
+      namespaces: {ex: http://example.com/}
+    s: http://example.com/$(id)

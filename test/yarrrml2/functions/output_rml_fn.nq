@@ -1,0 +1,3 @@
+<http://example.com/person/1> <http://example.com/upper> "ALICE" .
+<http://example.com/person/1> <http://example.com/domain> "alice.example.org" .
+<http://example.com/person/1> <http://example.com/path> "about" .

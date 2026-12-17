@@ -1,0 +1,9 @@
+# an unknown encoding is an error that names the source
+sources:
+  people:
+    access: nulls.csv
+    encoding: latin-1
+mappings:
+  person:
+    sources: people
+    s: http://example.com/$(id)

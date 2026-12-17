@@ -1,0 +1,5 @@
+# invalid: a value that is not allowed
+mappings:
+  person:
+    sources: data.csv~csv
+    s: {value: http://example.com/$(id), type: literal}

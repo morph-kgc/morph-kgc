@@ -1,0 +1,6 @@
+<http://example.com/parquet/1> <http://example.com/name> "Alice" .
+<http://example.com/parquet/2> <http://example.com/name> "Bob" .
+<http://example.com/excel/1> <http://example.com/name> "Alice" .
+<http://example.com/excel/2> <http://example.com/name> "Bob" .
+<http://example.com/tsv/1> <http://example.com/name> "Alice" .
+<http://example.com/tsv/2> <http://example.com/name> "Bob" .

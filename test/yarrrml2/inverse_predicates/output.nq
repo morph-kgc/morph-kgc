@@ -1,0 +1,4 @@
+<http://example.com/person/1> <http://example.com/knows> <http://example.com/f1> .
+<http://example.com/f1> <http://example.com/knownBy> <http://example.com/person/1> .
+<http://example.com/filtered/2> <http://example.com/likes> <http://example.com/f2> .
+<http://example.com/f2> <http://example.com/likedBy> <http://example.com/filtered/2> .

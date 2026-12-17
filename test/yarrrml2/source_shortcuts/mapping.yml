@@ -1,0 +1,32 @@
+# source shortcuts, named sources and several access paths (PR #419)
+prefixes:
+  ex: http://example.com/
+sources:
+  json: [people.json~jsonpath, "$.people[*]"]
+  jsonWithoutFormulation: [people.json, "$.people[*]"]
+  csvs:
+    access: [a.csv, b.csv]
+mappings:
+  string:
+    sources: a.csv~csv
+    s: ex:string/$(id)
+    po: [[ex:p, ex:o]]
+  list:
+    sources: [people.json~jsonpath, "$.people[*]"]
+    s: ex:list/$(id)
+    po: [[ex:p, ex:o]]
+  named:
+    sources: [json, jsonWithoutFormulation]
+    s: ex:named/$(id)
+    po: [[ex:p, ex:o]]
+  accessList:
+    sources: csvs
+    s: ex:accessList/$(id)
+    po: [[ex:p, ex:o]]
+  mixed:
+    sources:
+      - csvs
+      - b.csv~csv
+      - access: [a.csv, b.csv]
+    s: ex:mixed/$(id)
+    po: [[ex:p, ex:o]]

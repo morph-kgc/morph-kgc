@@ -1,0 +1,6 @@
+# ruleBase is an absolute IRI
+ruleBase: rules/
+mappings:
+  person:
+    sources: a.csv~csv
+    s: http://example.com/$(id)

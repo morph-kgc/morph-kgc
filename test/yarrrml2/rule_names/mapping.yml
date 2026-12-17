@@ -1,0 +1,30 @@
+# the IRIs of the rules of YARRRML 2, base and ruleBase, and the metadata of the authors (PR #419)
+prefixes:
+  ex: http://example.com/
+ruleBase: http://example.com/rules/
+base: http://example.com/data/
+authors:
+  - Jane Doe <jane@example.com> (https://jane.example.com/)
+  - name: John Roe
+    email: john@example.com
+  - https://orcid.org/0000-0000-0000-0000
+sources:
+  both:
+    access: [a.csv, b.csv]
+mappings:
+  person:
+    sources: a.csv~csv
+    s: person/$(id)
+    po:
+      - p: ex:knows
+        i: ex:knownBy
+        o: ex:$(friend)~iri
+  several:
+    sources: [a.csv~csv, b.csv~csv]
+    s: [several/$(id), other/$(id)]
+    po: [[ex:p, ex:o]]
+  named:
+    sources: both
+    base: http://example.org/named/
+    s: $(id)
+    po: [[ex:p, ex:o]]

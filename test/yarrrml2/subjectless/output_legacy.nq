@@ -1,0 +1,2 @@
+_:p1 <http://example.com/firstName> "Alice" .
+_:p2 <http://example.com/firstName> "Bob" .

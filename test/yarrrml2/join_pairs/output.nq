@@ -1,0 +1,5 @@
+<http://example.com/person/1> <http://example.com/worksOn> <http://example.com/project/10> .
+<http://example.com/person/2> <http://example.com/worksOn> <http://example.com/project/20> .
+<http://example.com/person/1> <http://example.com/collaboratesWith> <http://example.com/project/10> .
+<http://example.com/person/1> <http://example.com/collaboratesWith> <http://example.com/partner/10> .
+<http://example.com/person/2> <http://example.com/collaboratesWith> <http://example.com/project/20> .
