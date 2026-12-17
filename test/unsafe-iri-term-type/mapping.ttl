@@ -1,0 +1,37 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# RML-Core: the values of the references of a template of an rml:UnsafeIRI
+# (or rml:UnsafeURI, its synonym) term map are not percent-encoded, in every
+# position; a relative IRI is still resolved against the base IRI.
+<http://example.com/base/TriplesMap1> a rml:TriplesMap ;
+  rml:logicalSource [
+      rml:source [ a rml:RelativePathSource ; rml:root rml:MappingDirectory ; rml:path "data.csv" ] ;
+      rml:referenceFormulation rml:CSV
+    ] ;
+  rml:subjectMap [
+      rml:template "http://example.com/{path}" ;
+      rml:termType rml:UnsafeIRI ;
+      rml:graphMap [ rml:template "graphs/{path}" ; rml:termType rml:UnsafeIRI ]
+    ] ;
+  rml:predicateObjectMap [
+      rml:predicateMap [ rml:template "http://example.com/p/{path}" ; rml:termType rml:UnsafeURI ] ;
+      rml:objectMap [ rml:template "items/{path}" ; rml:termType rml:UnsafeIRI ]
+    ] ,
+    [
+      rml:predicate ex:safe ;
+      rml:objectMap [ rml:template "http://example.com/s/{path}" ]
+    ] ,
+    [
+      rml:predicate ex:name ;
+      rml:objectMap [ rml:template "http://example.com/n/{name}" ; rml:termType rml:UnsafeURI ]
+    ] ,
+    # an unsafe IRI and a percent-encoded one can be the same IRI
+    [
+      rml:predicate ex:same ;
+      rml:objectMap [ rml:template "http://example.com/o/a{id}" ]
+    ] ,
+    [
+      rml:predicate ex:same ;
+      rml:objectMap [ rml:template "http://example.com/o/{v}" ; rml:termType rml:UnsafeIRI ]
+    ] .

@@ -14,7 +14,7 @@ load_data(config, rule, references, python_source=None) -> pd.DataFrame
 
 import pandas as pd
 
-from ...constants import RDB, PGDB, ORACLE, FILE_SOURCE_TYPES, IN_MEMORY_TYPES
+from ...constants import RDB, PGDB, ORACLE, FILE_SOURCE_TYPES, IN_MEMORY_TYPES, RECORD_INDEX_COLUMN
 from ...mapping.model import RMLRule
 from ...utils import normalize_oracle_identifier_casing, remove_null_values_from_dataframe
 from ...source import get_adapter
@@ -34,7 +34,17 @@ def _preprocess(data: pd.DataFrame, rule: RMLRule, references: set[str], config)
     # the default na_values removes. DataFrame.map would turn a nullable integer
     # column holding a missing value into floats, writing 10 as '10.0'.
     data = data.astype(object).where(data.notna(), float('nan')).map(str)
+    # The position of a record (blank nodes without expression) is not a value
+    # of the source: na_values never apply to it.
+    record_index = None
+    if RECORD_INDEX_COLUMN in data.columns:
+        # exploded values repeat the index, which the column is put back on
+        data = data.reset_index(drop=True)
+        record_index = data.pop(RECORD_INDEX_COLUMN)
+        references = set(references) - {RECORD_INDEX_COLUMN}
     data = remove_null_values_from_dataframe(data, config, references)
+    if record_index is not None:
+        data[RECORD_INDEX_COLUMN] = record_index
     data = data.convert_dtypes(convert_boolean=False)
     data = data.astype(str)
     return data.drop_duplicates()

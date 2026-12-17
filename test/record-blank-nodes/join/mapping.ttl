@@ -1,0 +1,47 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+<http://example.com/base/Person> a rml:TriplesMap ;
+  rml:logicalSource <http://example.com/base/People> ;
+  rml:subjectMap [ rml:termType rml:BlankNode ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "name" ] ] .
+
+<http://example.com/base/People>
+  rml:source [ a rml:RelativePathSource ; rml:root rml:MappingDirectory ; rml:path "people.csv" ] ;
+  rml:referenceFormulation rml:CSV .
+
+# a join with another source: the parent records with the same id
+<http://example.com/base/Order> a rml:TriplesMap ;
+  rml:logicalSource [
+      rml:source [ a rml:RelativePathSource ; rml:root rml:MappingDirectory ; rml:path "orders.csv" ] ;
+      rml:referenceFormulation rml:CSV
+    ] ;
+  rml:subjectMap [ rml:template "http://example.com/order/{order}" ] ;
+  rml:predicateObjectMap [
+      rml:predicate ex:customer ;
+      rml:objectMap [
+          rml:parentTriplesMap <http://example.com/base/Person> ;
+          rml:joinCondition [ rml:child "person" ; rml:parent "id" ]
+        ]
+    ] .
+
+# a self-join (same source): every record with the same id
+<http://example.com/base/Id> a rml:TriplesMap ;
+  rml:logicalSource <http://example.com/base/People> ;
+  rml:subjectMap [ rml:template "http://example.com/id/{id}" ] ;
+  rml:predicateObjectMap [
+      rml:predicate ex:person ;
+      rml:objectMap [
+          rml:parentTriplesMap <http://example.com/base/Person> ;
+          rml:joinCondition [ rml:child "id" ; rml:parent "id" ]
+        ]
+    ] .
+
+# no join condition (same source): the blank node of the same record
+<http://example.com/base/Card> a rml:TriplesMap ;
+  rml:logicalSource <http://example.com/base/People> ;
+  rml:subjectMap [ rml:template "http://example.com/card/{name}" ] ;
+  rml:predicateObjectMap [
+      rml:predicate ex:owner ;
+      rml:objectMap [ rml:parentTriplesMap <http://example.com/base/Person> ]
+    ] .

@@ -1,0 +1,20 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+@prefix sd: <https://w3id.org/okn/o/sd#> .
+
+<http://example.com/base/FromDataFrame> a rml:TriplesMap ;
+  rml:logicalSource [
+      rml:source [ a sd:DatasetSpecification ; sd:name "people_df" ] ;
+      rml:referenceFormulation rml:DataFrame
+    ] ;
+  rml:subjectMap [ rml:termType rml:BlankNode ; rml:class ex:Person ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "name" ] ] .
+
+<http://example.com/base/FromDictionary> a rml:TriplesMap ;
+  rml:logicalSource [
+      rml:source [ a sd:DatasetSpecification ; sd:name "people_dict" ] ;
+      rml:referenceFormulation rml:Dictionary ;
+      rml:iterator "$.people[*]"
+    ] ;
+  rml:subjectMap [ rml:termType rml:BlankNode ; rml:class ex:Animal ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "name" ] ] .

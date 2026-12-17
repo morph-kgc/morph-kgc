@@ -113,6 +113,7 @@ RML_PARENT_MAP     = f"{RML_NAMESPACE}parentMap"
 RML_SQL_QUERY      = f"{RML_NAMESPACE}sqlQuery"
 RML_SQL_VERSION    = f"{RML_NAMESPACE}sqlVersion"
 RML_TERM_TYPE      = f"{RML_NAMESPACE}termType"
+RML_GATHER         = f"{RML_NAMESPACE}gather"    # RML-CC: the members of a collection or container
 
 # ── Term types ────────────────────────────────────────────────────────────────
 RML_DEFAULT_GRAPH = f"{RML_NAMESPACE}defaultGraph"
@@ -122,6 +123,12 @@ RML_BLANK_NODE    = f"{RML_NAMESPACE}BlankNode"
 RML_URI           = f"{RML_NAMESPACE}URI"         # synonym of rml:IRI
 RML_UNSAFE_IRI    = f"{RML_NAMESPACE}UnsafeIRI"   # IRI whose template values are not percent-encoded
 RML_UNSAFE_URI    = f"{RML_NAMESPACE}UnsafeURI"   # synonym of rml:UnsafeIRI
+RML_IRI_TERM_TYPES = (RML_IRI, RML_UNSAFE_IRI)  # the term types that generate IRIs (after normalization)
+
+# Not RML: the expression type Morph-KGC gives a blank-node term map with no
+# expression (rml:termType rml:BlankNode alone), which generates a fresh blank
+# node for every record of the logical source. Such a term map is its own value.
+MORPH_RECORD_BLANK_NODE = "urn:morph:recordBlankNode"
 
 # ── SQL / query language tokens ───────────────────────────────────────────────
 RML_SQL2008    = f"{RML_NAMESPACE}SQL2008"

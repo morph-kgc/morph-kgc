@@ -1,0 +1,9 @@
+<http://example.com/1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> _:g0 .
+<http://example.com/1> <http://example.com/name> "Ann" _:g0 .
+<http://example.com/1> <http://example.com/address> _:a0 _:g0 .
+<http://example.com/1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> _:g1 .
+<http://example.com/1> <http://example.com/name> "Ann" _:g1 .
+<http://example.com/1> <http://example.com/address> _:a1 _:g1 .
+<http://example.com/2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> _:g2 .
+<http://example.com/2> <http://example.com/name> "Bob" _:g2 .
+<http://example.com/2> <http://example.com/address> _:a2 _:g2 .
