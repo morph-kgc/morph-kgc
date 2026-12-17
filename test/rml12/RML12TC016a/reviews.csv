@@ -1,0 +1,3 @@
+review,film,label,lang,dir,score,stype
+rev1,2,CHILD1,de,rtl,0,boolean
+rev2,1,CHILD2,es,ltr,0,boolean

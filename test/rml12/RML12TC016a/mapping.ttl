@@ -1,0 +1,54 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex:  <http://data.example.org/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+
+@base <http://example.com/base/> .
+
+# The language, direction and datatype maps of the base triples map read the
+# columns of its own logical source, which the join condition brings in. The
+# child source has columns of the same names with other values, so reading
+# them from the wrong source changes the output.
+
+<TMLabel> a rml:NonAssertedTriplesMap ;
+  rml:logicalSource [ rml:source "test/rml12/RML12TC016a/films.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://data.example.org/film/{film}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:label ;
+    rml:objectMap [
+      rml:reference "label" ;
+      rml:languageMap [ rml:reference "lang" ] ;
+      rml:directionMap [ rml:reference "dir" ]
+    ]
+  ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:score ;
+    rml:objectMap [
+      rml:reference "score" ;
+      rml:datatypeMap [ rml:template "http://www.w3.org/2001/XMLSchema#{stype}" ]
+    ]
+  ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:title ;
+    rml:objectMap [
+      rml:reference "label" ;
+      rml:languageMap [ rml:functionExecution <#UpperCaseLanguage> ]
+    ]
+  ] .
+
+<#UpperCaseLanguage>
+  rml:function grel:toUpperCase ;
+  rml:input [
+    rml:parameter grel:valueParameter ;
+    rml:inputValueMap [ rml:reference "lang" ]
+  ] .
+
+<TMReview> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/rml12/RML12TC016a/reviews.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://data.example.org/review/{review}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:about ;
+    rml:objectMap [
+      rml:tripleTermMap <TMLabel> ;
+      rml:joinCondition [ rml:child "film" ; rml:parent "film" ]
+    ]
+  ] .

@@ -299,15 +299,24 @@ def _write_annotation(
     config,
     position: str,
     termtype: str = "",
+    columns_alias: str = "",
 ) -> pd.DataFrame:
-    """Materialize a language, datatype or direction term map into its own column."""
+    """
+    Materialize a language, datatype or direction term map into its own column.
+
+    Its references are read through *columns_alias*, as those of the value it
+    annotates: the columns of a logical source that a join condition of a
+    triple-term map brought in carry its prefix (``parent_``, ``parent2_``...).
+    """
     if map_type in (RML_TEMPLATE, RML_CONSTANT, RML_REFERENCE):
         return _apply_template(
             data, map_value, map_type, config, position, termtype=termtype,
+            columns_alias=columns_alias,
         )
     if map_type == RML_EXECUTION:
         return _apply_fnml(
             data, map_value, rml_mapping, config, position, termtype=termtype,
+            columns_alias=columns_alias,
         )
     return data
 
@@ -319,6 +328,7 @@ def _apply_direction(
     config,
     position: str,
     depth: int,
+    columns_alias: str = "",
 ) -> pd.DataFrame:
     """
     Append the base direction of a directional language-tagged string.
@@ -329,7 +339,7 @@ def _apply_direction(
     direction_column = f"_direction{depth}"
     data = _write_annotation(
         data, om.direction_map_type, om.direction_map_value,
-        rml_mapping, config, direction_column,
+        rml_mapping, config, direction_column, columns_alias=columns_alias,
     )
 
     invalid = set(data[direction_column].unique()) - set(VALID_DIRECTIONS)
@@ -435,11 +445,12 @@ def _write_object_term(
         language_column = f"_lang{depth}"
         data = _write_annotation(
             data, om.lang_datatype_map_type, om.lang_datatype_map_value,
-            rml_mapping, config, language_column,
+            rml_mapping, config, language_column, columns_alias=columns_alias,
         )
         data[position] = data[position] + "@" + data[language_column]
         if om.direction_map_type is not None:
-            data = _apply_direction(data, om, rml_mapping, config, position, depth)
+            data = _apply_direction(data, om, rml_mapping, config, position, depth,
+                                    columns_alias=columns_alias)
         data = data.drop(columns=[language_column], errors="ignore")
 
     elif om.lang_datatype == RML_DATATYPE_MAP:
@@ -447,6 +458,7 @@ def _write_object_term(
         data = _write_annotation(
             data, om.lang_datatype_map_type, om.lang_datatype_map_value,
             rml_mapping, config, datatype_column, termtype=RML_IRI,
+            columns_alias=columns_alias,
         )
         data[position] = data[position] + "^^" + data[datatype_column]
         data = data.drop(columns=[datatype_column], errors="ignore")

@@ -8,7 +8,7 @@ Triple Terms and Reifying Triples* (DMKG'26): `rml:TripleTermMap` /
 `RML12TC001a` through `RML12TC010a` are ported from the reference suite that
 accompanies the paper (https://github.com/Vergaraaa1/rml12-demo), rewritten
 against the `http://w3id.org/rml/` namespace and the logical source form this
-engine expects. `RML12TC011a` through `RML12TC015a` cover rules the paper
+engine expects. `RML12TC011a` through `RML12TC017a` cover rules the paper
 states but the reference suite does not exercise.
 
 | Case | Covers |
@@ -28,14 +28,16 @@ states but the reference suite does not exercise.
 | RML12TC013a | A graph map on the base triples map does not reach the triple term |
 | RML12TC014a | Nested triple-term maps, each with its own join condition |
 | RML12TC015a | A nested triple-term map without a join under one that has one |
+| RML12TC016a | Language, direction and datatype maps of a base triples map reached through a join condition |
+| RML12TC017a | Language and datatype maps of the innermost base triples map of nested joined triple-term maps |
 
 ## Status
 
-All fifteen pass. `RML12TC011a` runs in a subprocess with a timeout, so a
+All seventeen pass. `RML12TC011a` runs in a subprocess with a timeout, so a
 mapping the parser cannot normalize fails the case instead of hanging the
 suite.
 
-The nested join cases, `RML12TC014a` and `RML12TC015a`, are cross-linked on
+The join cases, `RML12TC014a` through `RML12TC017a`, are cross-linked on
 purpose: each source row points at a different row of the next source, so a
 join that pairs rows wrongly, or reads a column from the wrong level, changes
 the expected output rather than producing it by luck.
