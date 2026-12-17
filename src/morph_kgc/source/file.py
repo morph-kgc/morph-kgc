@@ -16,6 +16,7 @@ source/__init__.py.
 
 from typing import Any
 
+import codecs
 import duckdb
 import gzip
 import json
@@ -38,7 +39,7 @@ from ..constants.sources import (
     ORC, STATA, SAS, SPSS, JSON, XML,
 )
 from ..constants.rml    import (
-    RML_QUERY, RML_UTF8, RML_UTF16, RML_COMPRESSION, RML_COMPRESSION_NONE, RML_COMPRESSION_GZIP,
+    RML_QUERY, RML_UTF8, RML_UTF16, RML_ENCODING, RML_COMPRESSION, RML_COMPRESSION_NONE, RML_COMPRESSION_GZIP,
     RML_COMPRESSION_ZIP, RML_COMPRESSION_TAR_XZ, RML_COMPRESSION_TAR_GZ,
 )
 from ..constants.misc   import LOGGING_NAMESPACE, RECORD_INDEX_COLUMN
@@ -82,9 +83,12 @@ def _archive_member(names: list[str], source: str) -> str:
     The member of an archive that holds the data: its only file, or else its
     first one, leaving out hidden files and macOS resource forks.
     """
+    # the '' and '.' components of a name such as './data.csv', which
+    # `tar -C dir -czf x.tgz .` writes, are no hidden files
     data_names = [
         name for name in names
-        if not any(part.startswith('.') or part == '__MACOSX' for part in name.split('/'))
+        if not any(part.startswith('.') or part == '__MACOSX'
+                   for part in name.split('/') if part not in ('', '.'))
     ]
     if not data_names:
         raise ValueError(f"The compressed source {source!r} holds no data file.")
@@ -133,9 +137,36 @@ def _read_source_bytes(rml_rule) -> bytes:
     return data
 
 
-def _decode(data: bytes, encoding: str) -> str:
-    # a UTF-8 BOM, which many Windows tools write, is accepted (#377)
-    return data.decode("utf-8-sig" if encoding == "utf-8" else encoding)
+def _utf16_codec_without_bom(data: bytes) -> str:
+    """
+    The byte order of UTF-16 data without a byte order mark: big-endian, which
+    RFC 2781 (section 4.3) says it SHOULD be read as, unless the zero bytes of
+    its first characters, which most text in a Latin script has as their high
+    byte, are those of little-endian, as Windows tools write it.
+    """
+    head = data[:4096]
+    even_zeros = head[0::2].count(0)
+    odd_zeros = head[1::2].count(0)
+    return "utf-16-le" if odd_zeros > even_zeros else "utf-16-be"
+
+
+def _decode(data: bytes, encoding: str, source: str) -> str:
+    """The text of a source in the Python codec *encoding* of its rml:encoding."""
+    codec = encoding
+    if encoding == "utf-8":
+        # a UTF-8 BOM, which many Windows tools write, is accepted (#377)
+        codec = "utf-8-sig"
+    elif encoding == "utf-16" and not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        codec = _utf16_codec_without_bom(data)
+    try:
+        return data.decode(codec)
+    except UnicodeDecodeError as e:
+        byte_order = {"utf-16-be": "; without a byte order mark, it was read as big-endian",
+                      "utf-16-le": "; without a byte order mark, it was read as little-endian"}.get(codec, "")
+        raise ValueError(
+            f"The source {source!r} could not be decoded as {encoding.upper()} "
+            f"(its <{RML_ENCODING}>{byte_order}): {e}"
+        ) from e
 
 
 def _read_tabular_view(rml_rule) -> pd.DataFrame:
@@ -145,14 +176,29 @@ def _read_tabular_view(rml_rule) -> pd.DataFrame:
 
 def _read_csv(rml_rule, references: list[str], file_source_type: str) -> pd.DataFrame:
     sep = "\t" if file_source_type == TSV else ","
-    encoding = _source_encoding(rml_rule) or "utf-8"
-    if _is_compressed(rml_rule):
+    declared_encoding = _source_encoding(rml_rule)
+    encoding = declared_encoding or "utf-8"
+    # the CSVW dialect of a csvw:Table source
+    csv_dialect = rml_rule.logical_source.csv_dialect
+    dialect = json.loads(csv_dialect) if csv_dialect else None
+    if declared_encoding or (dialect and 'commentPrefix' in dialect):
+        # decoded here, as JSON and XML are, to read UTF-16 without a byte order mark
+        # (RML-IO rml:encoding), and decompressed whatever the file extension says
+        text = _decode(_read_source_bytes(rml_rule), encoding, _source_uri(rml_rule))
+        if dialect and 'commentPrefix' in dialect:
+            # CSVW: a row that starts with the comment prefix is a comment
+            text = ''.join(line for line in text.splitlines(keepends=True)
+                           if not line.startswith(dialect['commentPrefix']))
+        source = lambda: StringIO(text)
+    elif _is_compressed(rml_rule):
         # decompressed whatever the file extension says (RML-IO rml:compression)
         content = _read_source_bytes(rml_rule)
         source = lambda: BytesIO(content)
     else:
         source = lambda: _source_uri(rml_rule)
 
+    if dialect is not None:
+        return _read_csv_with_dialect(source(), references, dialect, sep, encoding, _source_uri(rml_rule))
     try:
         return pd.read_csv(
             source(), usecols=references, sep=sep, dtype=str,
@@ -169,6 +215,43 @@ def _read_csv(rml_rule, references: list[str], file_source_type: str) -> pd.Data
             index_col=False, engine="python",
             keep_default_na=False, na_filter=False,
         )
+
+
+def _read_csv_with_dialect(source, references: list[str] | None, dialect: dict, sep: str, encoding: str,
+                           name: str) -> pd.DataFrame:
+    """
+    Read a CSV file with the CSVW dialect of its csvw:Table: the delimiter, the
+    quote character and the header that it declares, and no delimiter
+    detection. Without a header row, the columns are named ``_col.1``,
+    ``_col.2``, … (the default column names of CSVW). Cells (and the titles of
+    the header row) are trimmed only when the dialect declares csvw:trim.
+    """
+    sep = dialect.get('delimiter', sep)
+    header = dialect.get('header', True)
+    data = pd.read_csv(
+        source, sep=re.escape(sep) if len(sep) > 1 else sep, dtype=str,
+        quotechar=dialect.get('quoteChar', '"'), header=0 if header else None,
+        encoding=encoding, encoding_errors="strict",
+        index_col=False, engine="python" if len(sep) > 1 else "c",
+        keep_default_na=False, na_filter=False,
+    )
+    if not header:
+        data.columns = [f"_col.{position}" for position in range(1, len(data.columns) + 1)]
+    trim = dialect.get('trim', False)
+    if trim:
+        strip = {'start': str.lstrip, 'end': str.rstrip}.get(trim, str.strip)
+        if header:
+            data.columns = [strip(str(column)) for column in data.columns]
+        data = data.map(lambda value: strip(value) if isinstance(value, str) else value)
+    if references is None:
+        return data
+    missing = sorted(reference for reference in references if reference not in data.columns)
+    if missing:
+        raise ValueError(
+            f"The CSV source {name!r} has no column {', '.join(map(repr, missing))} with the delimiter "
+            f"{sep!r} of its CSVW dialect. Its columns are: {', '.join(map(repr, data.columns))}."
+        )
+    return data[references]
 
 
 def _read_parquet(rml_rule, references: list[str]) -> pd.DataFrame:
@@ -339,7 +422,7 @@ def load_json_source(rml_rule) -> Any:
     if encoding or _is_compressed(rml_rule):
         # RML-IO rml:encoding and rml:compression
         data = _read_source_bytes(rml_rule)
-        return json.loads(_decode(data, encoding) if encoding else data)
+        return json.loads(_decode(data, encoding, source) if encoding else data)
     if _is_url(source):
         with urllib.request.urlopen(source) as r:
             return json.loads(r.read())
@@ -415,7 +498,7 @@ def _read_xml(rml_rule, references, record_column=None):
         # RML-IO rml:encoding and rml:compression
         data = _read_source_bytes(rml_rule)
         if encoding:
-            xml_file = StringIO(_decode(data, encoding))
+            xml_file = StringIO(_decode(data, encoding, source))
         elif _is_url(source):
             xml_file = BytesIO(data)
         else:
@@ -431,6 +514,30 @@ def _read_xml(rml_rule, references, record_column=None):
     else:
         with Path(source).open(encoding='utf-8') as xml_file:
             return _parse_xml_file(xml_file, iterator, references, declared_namespaces, record_column)
+
+
+# the namespace of the prefix xml, which every XML document has (XML Namespaces 1.0)
+_XML_PREFIX_NAMESPACE = "http://www.w3.org/XML/1998/namespace"
+
+
+def _qualified_attribute(attribute: str, namespaces: dict[str, str], reference: str) -> str:
+    """
+    The name under which ElementTree holds an attribute of an XML reference:
+    a prefixed name (``x:id``) becomes ``{namespace}id``, with the namespace of
+    the prefix among *namespaces* (the rml:namespace declarations and those of
+    the document). An attribute without prefix is in no namespace.
+    """
+    if ':' not in attribute:
+        return attribute
+    prefix, local_name = attribute.split(':', 1)
+    if prefix == 'xml':
+        return f"{{{_XML_PREFIX_NAMESPACE}}}{local_name}"
+    if prefix not in namespaces:
+        raise ValueError(
+            f"The XML reference {reference!r} uses the namespace prefix {prefix!r}, which neither the "
+            f"rml:namespace declarations of its reference formulation nor the XML document declare."
+        )
+    return f"{{{namespaces[prefix]}}}{local_name}"
 
 
 def _parse_xml_file(xml_file, iterator, references, declared_namespaces=None, record_column=None):
@@ -460,13 +567,16 @@ def _parse_xml_file(xml_file, iterator, references, declared_namespaces=None, re
 
             if reference.startswith('@'):
                 element = None
-                attribute = reference
+                attribute = reference[1:]  # do not use the starting @ from the attribute
             elif '@' in reference:
                 element = reference.split('@')[0]
                 attribute = reference.split('@')[1]
             else:
                 element = reference
                 attribute = None
+            if attribute:
+                # a prefixed attribute (@x:id) is looked up in its namespace
+                attribute = _qualified_attribute(attribute, namespaces, reference)
 
             if element:
                 for r in e.findall(element, namespaces=namespaces):
@@ -475,7 +585,6 @@ def _parse_xml_file(xml_file, iterator, references, declared_namespaces=None, re
                     else:
                         data_value.append(r.text)
             else:
-                attribute = attribute[1:]  # do not use the starting @ from the attribute
                 # A record without the attribute has no value for it, as one
                 # whose element lacks it (r.get above): no triple for the rule.
                 data_value.append(e.get(attribute))
@@ -569,6 +678,12 @@ class FileAdapter:
                 f"The source {rml_rule.logical_source.value!r} of triples map {rml_rule.triples_map_id} "
                 f"declares <{RML_COMPRESSION}> <{compression}>, which is only supported for CSV, TSV, "
                 f"JSON and XML sources."
+            )
+
+        if rml_rule.logical_source.csv_dialect and source_format not in (CSV, TSV):
+            raise ValueError(
+                f"The source {rml_rule.logical_source.value!r} of triples map {rml_rule.triples_map_id} "
+                f"is a csvw:Table, but is read as {source_format}: a CSVW table is a CSV file."
             )
 
         if rml_rule.logical_source.value_type == RML_QUERY:

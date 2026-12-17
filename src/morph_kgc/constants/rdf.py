@@ -21,10 +21,16 @@ FOAF_MBOX         = f"{FOAF_NAMESPACE}mbox"
 FOAF_HOMEPAGE     = f"{FOAF_NAMESPACE}homepage"
 RDFS_LABEL        = f"{RDFS_NAMESPACE}label"
 
-# ── CSVW (YARRRML CSV sources with another delimiter) ────────────────────────
+# ── CSVW (table descriptions of CSV sources, RML-IO-Registry) ────────────────
 CSVW_NAMESPACE     = "http://www.w3.org/ns/csvw#"
 CSVW_TABLE         = f"{CSVW_NAMESPACE}Table"
 CSVW_URL           = f"{CSVW_NAMESPACE}url"
 CSVW_DIALECT       = f"{CSVW_NAMESPACE}dialect"
 CSVW_DIALECT_CLASS = f"{CSVW_NAMESPACE}Dialect"
 CSVW_DELIMITER     = f"{CSVW_NAMESPACE}delimiter"
+CSVW_ENCODING      = f"{CSVW_NAMESPACE}encoding"
+CSVW_HEADER        = f"{CSVW_NAMESPACE}header"
+CSVW_QUOTE_CHAR    = f"{CSVW_NAMESPACE}quoteChar"
+CSVW_COMMENT_PREFIX = f"{CSVW_NAMESPACE}commentPrefix"
+CSVW_TRIM          = f"{CSVW_NAMESPACE}trim"
+CSVW_NULL          = f"{CSVW_NAMESPACE}null"

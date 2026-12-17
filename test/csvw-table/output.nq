@@ -1,0 +1,3 @@
+<http://example.com/person/1> <http://example.com/name> "Doe, Ann" .
+<http://example.com/person/1> <http://example.com/city> "Madrid" .
+<http://example.com/person/2> <http://example.com/name> "Bob" .
