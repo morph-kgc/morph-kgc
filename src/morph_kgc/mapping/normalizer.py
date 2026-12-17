@@ -540,6 +540,48 @@ def mark_record_blank_nodes(mapping_graph: rdflib.Graph) -> rdflib.Graph:
     return mapping_graph
 
 
+def get_triples_maps(mapping_graph: rdflib.Graph) -> set:
+    """
+    The triples maps of a normalized mapping graph: the resources typed
+    ``rml:TriplesMap`` or ``rml:NonAssertedTriplesMap``, those with a subject
+    map, and the untyped resources with a logical source and a
+    predicate-object map (a triples map that lacks its subject map).
+
+    Call this after ``normalize_mapping_graph`` (which expands ``rml:subject``,
+    and after R2RML and legacy RML are rewritten to RML 1.2) and after the FNML
+    translation, which leaves the ``rml:logicalSource`` of ``fnml:functionValue``
+    nodes, but not their predicate-object maps.
+    """
+    triples_maps = set()
+    for triples_map_class in (RML_TRIPLES_MAP_CLASS, RML_NON_ASSERTED_TRIPLES_MAP_CLASS):
+        triples_maps.update(mapping_graph.subjects(rdflib.RDF.type, rdflib.URIRef(triples_map_class)))
+    triples_maps.update(mapping_graph.subjects(rdflib.URIRef(RML_SUBJECT_MAP), None))
+    predicate_object_map = rdflib.URIRef(RML_PREDICATE_OBJECT_MAP)
+    triples_maps.update(
+        resource for resource in mapping_graph.subjects(rdflib.URIRef(RML_LOGICAL_SOURCE), None)
+        if (resource, predicate_object_map, None) in mapping_graph
+    )
+    return triples_maps
+
+
+def validate_triples_maps(mapping_graph: rdflib.Graph) -> None:
+    """
+    Raise ``ValueError`` if a triples map has no or several logical sources, or
+    no or several subject maps (``rml:subject`` counts as a subject map). Such a
+    triples map would otherwise give no mapping rules, and be dropped silently
+    (RMLTC0012c expects an error for a triples map without subject map).
+    """
+    for triples_map in sorted(get_triples_maps(mapping_graph), key=str):
+        for term_property, name in ((RML_LOGICAL_SOURCE, 'rml:logicalSource'), (RML_SUBJECT_MAP, 'rml:subjectMap')):
+            count = len(set(mapping_graph.objects(triples_map, rdflib.URIRef(term_property))))
+            if count != 1:
+                raise ValueError(
+                    f'Triples map {str(triples_map)!r} has {"no" if count == 0 else count} {name}: '
+                    f'a triples map must have exactly one {name}'
+                    f'{" (or rml:subject)" if term_property == RML_SUBJECT_MAP else ""}.'
+                )
+
+
 # ---------------------------------------------------------------------------
 # Public pipeline entry points
 # ---------------------------------------------------------------------------
@@ -580,5 +622,6 @@ def validate_mapping(mapping_graph: rdflib.Graph) -> rdflib.Graph:
 
     Call this *after* ``normalize_mapping_graph`` and the FNML translation.
     """
+    validate_triples_maps(mapping_graph)
     validate_termtypes(mapping_graph)
     return mapping_graph

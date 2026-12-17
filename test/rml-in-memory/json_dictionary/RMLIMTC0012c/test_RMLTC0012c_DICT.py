@@ -7,6 +7,7 @@ __email__ = "ioannis.dasoulas@kuleuven.be"
 
 
 import os
+import pytest
 import morph_kgc
 
 from rdflib.graph import Graph
@@ -23,10 +24,8 @@ def test_RMLTC0012c():
     }
     data_dict = {"variable1":dict1}
 
-    try:
-        mapping_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'mapping.ttl')
-        config = f'[CONFIGURATION]\noutput_format=N-QUADS\n[DataSource]\nmappings={mapping_path}'
-        g_morph = morph_kgc.materialize(config,data_dict)
-        assert False
-    except:
-        assert True
+    mapping_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'mapping.ttl')
+    config = f'[CONFIGURATION]\noutput_format=N-QUADS\n[DataSource]\nmappings={mapping_path}'
+    # a triples map without subject map is an error
+    with pytest.raises(ValueError, match='has no rml:subjectMap'):
+        morph_kgc.materialize(config,data_dict)

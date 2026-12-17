@@ -25,7 +25,7 @@ from .model import (
     HTTPAPIHeader,
 )
 from ..functions.model import FNMLExecution, InputBinding, ValueBinding
-from .normalizer import normalize_mapping_graph, validate_mapping, mark_record_blank_nodes
+from .normalizer import normalize_mapping_graph, validate_mapping, mark_record_blank_nodes, get_triples_maps
 from .formats.rml import parse_rml_file, normalize_rml_file_graph, uses_legacy_vocabulary, csv_dialect
 from .formats.r2rml import r2rml_to_rml
 from .formats.yarrrml import load_yarrrml
@@ -956,6 +956,8 @@ class MappingParser:
         self.config = config
         # mapping file -> whether it uses the legacy RML or the R2RML vocabulary
         self.legacy_mapping_files: dict[str, bool] = {}
+        # the triples maps of the mapping graphs of all the data source sections
+        self.triples_maps: set[str] = set()
 
     def __str__(self):
         return str([str(r) for r in self.rml_mapping.rules])
@@ -974,7 +976,15 @@ class MappingParser:
         self.validate_mappings()
         LOGGER.info(f'{len(self.rml_mapping)} mapping rules retrieved.')
         if not self.rml_mapping.rules:
-            # e.g. empty mapping files: nothing to partition nor to materialize
+            if self.triples_maps:
+                # validate_mapping rejects the triples maps that give no rules
+                # (no logical source or subject map), so this is not expected
+                raise ValueError(
+                    f'The triples maps {", ".join(map(repr, sorted(self.triples_maps)))} '
+                    'give no mapping rules. Check their logical sources and subject maps.'
+                )
+            # empty mapping files, YARRRML documents without mappings: nothing
+            # to partition nor to materialize
             LOGGER.warning(
                 'The mappings of the configuration (data source sections '
                 f'{", ".join(map(repr, self.config.get_data_sources_sections())) or "none"}) '
@@ -1003,6 +1013,7 @@ class MappingParser:
         g = _translate_fnml_to_rml(g)
         g = mark_record_blank_nodes(g)
         g = validate_mapping(g)
+        self.triples_maps.update(str(triples_map) for triples_map in get_triples_maps(g))
         mapping = _graph_to_rml_mapping(g, section_name)
         # The files declaring each triples map, which the reconciliation report
         # names (a triples map may be declared across several files of the section).
