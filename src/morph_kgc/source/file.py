@@ -181,14 +181,19 @@ def _read_csv(rml_rule, references: list[str], file_source_type: str) -> pd.Data
     # the CSVW dialect of a csvw:Table source
     csv_dialect = rml_rule.logical_source.csv_dialect
     dialect = json.loads(csv_dialect) if csv_dialect else None
-    if declared_encoding or (dialect and 'commentPrefix' in dialect):
+    # a comment prefix or a delimiter of several characters is handled on the text, which the
+    # C engine of pandas then reads (see _rewrite_csv_text)
+    rewrite = dialect is not None and ('commentPrefix' in dialect or len(dialect.get('delimiter', sep)) > 1)
+    read_sep = None
+    if declared_encoding or rewrite:
         # decoded here, as JSON and XML are, to read UTF-16 without a byte order mark
         # (RML-IO rml:encoding), and decompressed whatever the file extension says
         text = _decode(_read_source_bytes(rml_rule), encoding, _source_uri(rml_rule))
-        if dialect and 'commentPrefix' in dialect:
-            # CSVW: a row that starts with the comment prefix is a comment
-            text = ''.join(line for line in text.splitlines(keepends=True)
-                           if not line.startswith(dialect['commentPrefix']))
+        if rewrite:
+            text, read_sep = _rewrite_csv_text(
+                text, dialect.get('delimiter', sep), dialect.get('quoteChar', '"'),
+                dialect.get('commentPrefix'), _source_uri(rml_rule),
+            )
         source = lambda: StringIO(text)
     elif _is_compressed(rml_rule):
         # decompressed whatever the file extension says (RML-IO rml:compression)
@@ -198,7 +203,8 @@ def _read_csv(rml_rule, references: list[str], file_source_type: str) -> pd.Data
         source = lambda: _source_uri(rml_rule)
 
     if dialect is not None:
-        return _read_csv_with_dialect(source(), references, dialect, sep, encoding, _source_uri(rml_rule))
+        return _read_csv_with_dialect(source(), references, dialect, sep, encoding, _source_uri(rml_rule),
+                                      read_sep=read_sep)
     try:
         return pd.read_csv(
             source(), usecols=references, sep=sep, dtype=str,
@@ -217,22 +223,123 @@ def _read_csv(rml_rule, references: list[str], file_source_type: str) -> pd.Data
         )
 
 
+# Single characters that stand in for a delimiter of several characters: the
+# first one the text does not hold is used.
+_SEPARATOR_STAND_INS = ("\x1f", "\x1e", "\x1d", "\x1c", "\x1a", "\x19", "\x18", "\x17",
+                        "\x16", "\x15", "\x14", "\x13", "\x12", "\x11", "\x10", "\x0f",
+                        "\x0e", "\x08", "\x07", "\x06", "\x05", "\x04", "\x03", "\x02", "\x01")
+
+_LINE_END = re.compile(r"\r\n|\n|\r")
+_LINE = re.compile(r"[^\r\n]*(?:\r\n|\n|\r|$)")
+
+# States of _rewrite_csv_text: at the start of a cell, within an unquoted cell,
+# within a quoted cell, and just after a quote character within a quoted cell
+# (the end of the quoted part, or the first of a doubled quote).
+_CELL_START, _UNQUOTED, _QUOTED, _QUOTE_IN_QUOTED = range(4)
+
+
+def _rewrite_csv_text(text: str, delimiter: str, quote_char: str, comment_prefix: str | None,
+                      name: str) -> tuple[str, str]:
+    """
+    Rewrite the text of a CSV file with a CSVW dialect so that the C engine of
+    pandas reads it with a single-character separator, honouring quoted cells.
+
+    - The rows that start with *comment_prefix* are dropped. Only rows are: a
+      line within a quoted cell that spans several lines is part of its cell.
+    - A *delimiter* of several characters outside quoted cells is replaced by
+      a control character that the text does not hold (the regular expression
+      separators of the Python engine of pandas ignore quoting).
+
+    A quoted cell is read the way the C engine reads it: a quote character
+    opens one only at the start of a cell, a doubled quote character within it
+    is an escaped quote, and the characters after its closing quote are part of
+    the cell. Returns the rewritten text and the separator to read it with.
+    """
+    if quote_char in delimiter or "\n" in delimiter or "\r" in delimiter:
+        raise ValueError(
+            f"The CSVW dialect of the CSV source {name!r} has the delimiter {delimiter!r}, which holds "
+            f"its quote character or a line break."
+        )
+    if len(delimiter) == 1:
+        separator = delimiter
+    else:
+        separator = next((c for c in _SEPARATOR_STAND_INS if c not in text), None)
+        if separator is None:
+            raise ValueError(
+                f"The CSV source {name!r} holds every control character, so its delimiter {delimiter!r} "
+                f"of several characters cannot be read."
+            )
+
+    if quote_char not in text:
+        # no quoted cell: every line is a row (str.splitlines would also break at the Unicode line
+        # separators, which do not end a row of a CSV file)
+        if comment_prefix is not None:
+            text = "".join(line for line in _LINE.findall(text) if not line.startswith(comment_prefix))
+        return text.replace(delimiter, separator), separator
+
+    token = re.compile("|".join(re.escape(t) for t in (delimiter, quote_char, "\r\n", "\n", "\r")))
+    parts: list[str] = []
+    copied = 0              # the text before this position is in parts
+    position = 0            # the text before this position is scanned
+    state = _CELL_START
+    row_start = True
+    length = len(text)
+    while position < length:
+        if row_start:
+            row_start = False
+            if comment_prefix is not None and text.startswith(comment_prefix, position):
+                # a comment row is dropped up to the end of its line
+                line_end = _LINE_END.search(text, position)
+                parts.append(text[copied:position])
+                copied = position = line_end.end() if line_end else length
+                row_start = True
+                continue
+        match = token.search(text, position)
+        if match is None:
+            break
+        found = match.group()
+        if state == _QUOTED:
+            if found == quote_char:
+                state = _QUOTE_IN_QUOTED
+        else:
+            if match.start() > position and state != _UNQUOTED:
+                # characters at the start of a cell, or after the closing quote of a quoted one
+                state = _UNQUOTED
+            if found == quote_char:
+                if state in (_CELL_START, _QUOTE_IN_QUOTED):
+                    # an opening quote, or the second of a doubled quote
+                    state = _QUOTED
+            elif found == delimiter:
+                parts.append(text[copied:match.start()])
+                parts.append(separator)
+                copied = match.end()
+                state = _CELL_START
+            else:
+                # a line break outside a quoted cell ends the row
+                state = _CELL_START
+                row_start = True
+        position = match.end()
+    parts.append(text[copied:])
+    return "".join(parts), separator
+
+
 def _read_csv_with_dialect(source, references: list[str] | None, dialect: dict, sep: str, encoding: str,
-                           name: str) -> pd.DataFrame:
+                           name: str, read_sep: str | None = None) -> pd.DataFrame:
     """
     Read a CSV file with the CSVW dialect of its csvw:Table: the delimiter, the
     quote character and the header that it declares, and no delimiter
     detection. Without a header row, the columns are named ``_col.1``,
     ``_col.2``, … (the default column names of CSVW). Cells (and the titles of
     the header row) are trimmed only when the dialect declares csvw:trim.
+    *read_sep* is the separator of a text that _rewrite_csv_text rewrote.
     """
     sep = dialect.get('delimiter', sep)
     header = dialect.get('header', True)
     data = pd.read_csv(
-        source, sep=re.escape(sep) if len(sep) > 1 else sep, dtype=str,
+        source, sep=read_sep or sep, dtype=str,
         quotechar=dialect.get('quoteChar', '"'), header=0 if header else None,
         encoding=encoding, encoding_errors="strict",
-        index_col=False, engine="python" if len(sep) > 1 else "c",
+        index_col=False, engine="c",
         keep_default_na=False, na_filter=False,
     )
     if not header:
