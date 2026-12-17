@@ -2,8 +2,9 @@ __author__ = "Julián Arenas-Guerrero"
 __license__ = "Apache-2.0"
 
 """
-A source of type remotefile (any case) is a remote file and not a database, an unknown type is
-ignored with a warning, and the nullValues, encoding and compression of a remote source are applied.
+A source of type remotefile (any case) is a remote file and not a database, and the nullValues,
+encoding and compression of a remote source are applied. A type that is not in the table of YARRRML 2
+is a database (see test/yarrrml2/database_sources).
 """
 
 import functools
@@ -45,7 +46,8 @@ def test_yarrrml2_remote_source_types(yarrrml2, remote_types_mapping, caplog):
         actual = morph_kgc.materialize(f'[CONFIGURATION]\noutput_format=N-QUADS\nnumber_of_processes=1\n'
                                        f'[DataSource]\nmappings={remote_types_mapping}')
     assert_isomorphic(yarrrml2.expected(__file__), actual)
-    assert 'unknown type `somethingelse`' in caplog.text
+    # remotefile is a known type, in any case
+    assert 'unknown type' not in caplog.text
 
 
 @pytest.mark.parametrize('as_rml', [False, True])

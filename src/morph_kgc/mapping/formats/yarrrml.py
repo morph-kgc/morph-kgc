@@ -1216,14 +1216,15 @@ def _source_type(source):
 
 def _is_real_database(source):
     # a database that Morph-KGC connects to with the db_url of the configuration, and not a DuckDB
-    # query over files
-    return ('credentials' in source or _source_type(source) in _DATABASE_SOURCE_TYPES
+    # query over files. Any type other than localfile and remotefile is a database in YARRRML 2,
+    # also one that is not in its table of database types (see _source_descriptions)
+    source_type = _source_type(source)
+    return ('credentials' in source or (source_type is not None and source_type not in _FILE_SOURCE_TYPES)
             or str(source.get('access', '')).lower().startswith('jdbc:'))
 
 
 def _is_database_source(source):
-    # a remotefile or localfile type is a file, whatever its access; an unknown type is ignored
-    # (see _source_descriptions), only a database type makes the source a database
+    # a remotefile or localfile type is a file, whatever its access; any other type is a database
     return ('query' in source or 'table' in source or _is_real_database(source)
             or str(source.get('referenceFormulation', '')).lower() in _DATABASE_FORMULATIONS)
 
@@ -1268,8 +1269,10 @@ def _source_descriptions(value, label, *, named=False):
         raise ValueError(f'The YARRRML source {label} must be a YAML mapping or a source shortcut.')
     source_type = _source_type(value)
     if source_type is not None and source_type not in _FILE_SOURCE_TYPES + _DATABASE_SOURCE_TYPES:
+        # YARRRML 2: another value is a database type too, without a JDBC driver, and SHOULD warn
         LOGGER.warning(f'Found the unknown type `{value["type"]}` in the YARRRML source {label}, which is '
-                       f'ignored. Known types are: {", ".join(_FILE_SOURCE_TYPES + _DATABASE_SOURCE_TYPES)}.')
+                       f'treated as a database of unknown kind, without a JDBC driver. Known types are: '
+                       f'{", ".join(_FILE_SOURCE_TYPES + _DATABASE_SOURCE_TYPES)}.')
     if _is_database_source(value):
         return [dict(value)]
 
@@ -1324,7 +1327,7 @@ def _write_database_source(graph, node, source, label):
     query, table, iterator = source.get('query'), source.get('table'), source.get('iterator')
     if formulation is not None:
         formulation = _valid_formulation(formulation, label)
-    if query is None and table is None and iterator is not None and formulation != 'cypher':
+    if query is None and table is None and iterator is not None and formulation not in ('cypher', 'jsonpath', 'xpath'):
         # YARRRML 2 gives the query (sql2008query, the default) or the table (sql2008table) of a
         # database as its iterator
         if formulation == 'sql2008table':

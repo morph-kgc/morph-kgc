@@ -1,0 +1,12 @@
+# a type that is not in the table of YARRRML 2 (sqlite) is a database of unknown kind: the iterator
+# is the query, with a warning
+prefixes:
+  ex: http://example.com/
+mappings:
+  unknown:
+    sources:
+      access: resource.db
+      type: SQLite
+      iterator: SELECT id, name FROM people
+    s: ex:unknown/$(id)
+    po: [[ex:name, $(name)]]
