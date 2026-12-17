@@ -56,6 +56,11 @@ class DataSourceAdapter(Protocol):
     python_source:
         Optional dict of in-memory objects keyed by source name; only used by
         PythonDataAdapter, ignored by all others.
+    keep_missing:
+        The references whose missing values must be kept (a row with a missing
+        value of one of them is not left out), as only rml-fn:isNull and
+        rml-fn:isNotNull read them. Passed only when not empty; the adapters
+        that leave out rows with missing values (JSON) honour it.
 
     Returns
     -------
@@ -70,6 +75,7 @@ class DataSourceAdapter(Protocol):
         references: set[str],
         python_source: dict | None = None,
         rml_mapping: Any | None = None,
+        keep_missing: set[str] = frozenset(),
     ) -> pd.DataFrame:
         ...
 

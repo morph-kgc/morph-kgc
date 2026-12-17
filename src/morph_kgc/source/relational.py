@@ -314,6 +314,7 @@ class RelationalAdapter:
         references: set[str],
         python_source: dict | None = None,
         rml_mapping: Any | None = None,
+        keep_missing: set[str] = frozenset(),
     ) -> pd.DataFrame:
         if not references:
             # all-constant rule: nothing to fetch, do not open a connection

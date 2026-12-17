@@ -374,13 +374,43 @@ def json_reference_values(records: list, reference: str) -> list:
     return values
 
 
-def _read_json(rml_rule, references: list[str], record_column: str | None = None) -> pd.DataFrame:
+def json_object_kept(json_object: dict, stripped_references: list[str], keep_missing_fields: set[str]) -> bool:
+    """
+    Whether a flattened JSON object is read: it has every top-level field of
+    the references, none of them null, but for the *keep_missing_fields*, those
+    that only read a value to test whether it is missing (rml-fn:isNull).
+    """
+    return (
+        all(value is not None or key in keep_missing_fields for key, value in json_object.items())
+        and all(reference.split('.')[0] in json_object
+                for reference in stripped_references
+                if reference.split('.')[0] not in keep_missing_fields)
+    )
+
+
+def keep_missing_fields(references: list[str], keep_missing: set[str]) -> set[str]:
+    """The top-level fields of the references in *keep_missing* that no other reference reads."""
+    kept = {strip_json_root(reference).split('.')[0] for reference in references if reference in keep_missing}
+    return kept - {strip_json_root(reference).split('.')[0] for reference in references
+                   if reference not in keep_missing}
+
+
+def _read_json(
+    rml_rule, references: list[str], record_column: str | None = None, keep_missing: set[str] = frozenset(),
+) -> pd.DataFrame:
+    """
+    The records of a JSON source. A record whose value of a reference is
+    missing (null or absent) is left out, but for the references in
+    *keep_missing* (only read by rml-fn:isNull and rml-fn:isNotNull), which get
+    a missing value there.
+    """
     raw = load_json_source(rml_rule)
     iterator = rml_rule.logical_source.iterator
 
     filter_references = [reference for reference in references if is_filter_reference(reference)]
     plain_references = [reference for reference in references if not is_filter_reference(reference)]
     stripped_references = [strip_json_root(reference) for reference in plain_references]
+    kept_fields = keep_missing_fields(plain_references, keep_missing)
 
     # select only the top level objects of the references to reduce intermediate results (THIS IS NOT STRICTLY NECESSARY)
     projections = [reference.split('.')[0] for reference in stripped_references]
@@ -388,8 +418,7 @@ def _read_json(rml_rule, references: list[str], record_column: str | None = None
     json_df = pd.json_normalize([
         json_object
         for json_object in select_json_objects(raw, iterator, projections, filter_references, record_column)
-        if None not in json_object.values()
-           and all(reference.split('.')[0] in json_object for reference in stripped_references)
+        if json_object_kept(json_object, stripped_references, kept_fields)
     ])
     json_df = alias_json_root_references(json_df, plain_references)
     if record_column is not None:
@@ -398,7 +427,8 @@ def _read_json(rml_rule, references: list[str], record_column: str | None = None
     # add columns with null values for those references in the mapping rule that are not present in the data file
     missing_references_in_df = list(set(references).difference(set(json_df.columns)))
     json_df[missing_references_in_df] = None
-    json_df.dropna(axis=0, how='any', subset=[r for r in references if r in json_df.columns], inplace=True)
+    json_df.dropna(axis=0, how='any', inplace=True,
+                   subset=[r for r in references if r in json_df.columns and r not in keep_missing])
 
     return explode_filter_references(json_df, filter_references)
 
@@ -557,7 +587,9 @@ class FileAdapter:
         references: set[str],
         python_source: dict | None = None,
         rml_mapping: Any | None = None,
+        keep_missing: set[str] = frozenset(),
     ) -> pd.DataFrame:
+        """*keep_missing*: the references whose missing values are read (see _read_json)."""
         source_format = rml_rule.logical_source.format_
         # the position of each record (blank nodes without expression)
         record_index = RECORD_INDEX_COLUMN in references
@@ -580,7 +612,7 @@ class FileAdapter:
                 )
             return _read_tabular_view(rml_rule)
         elif source_format in JSON:
-            return _read_json(rml_rule, refs, RECORD_INDEX_COLUMN if record_index else None)
+            return _read_json(rml_rule, refs, RECORD_INDEX_COLUMN if record_index else None, keep_missing)
         elif source_format in XML:
             return _read_xml(rml_rule, refs, RECORD_INDEX_COLUMN if record_index else None)
         elif record_index:

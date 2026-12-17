@@ -19,7 +19,7 @@ import pandas as pd
 from ..constants.misc import RECORD_INDEX_COLUMN
 from .file import (
     alias_json_root_references, explode_filter_references, is_filter_reference,
-    select_json_objects, strip_json_root, with_record_index,
+    json_object_kept, keep_missing_fields, select_json_objects, strip_json_root, with_record_index,
 )
 
 
@@ -38,6 +38,7 @@ def _read_inmemory_json(
     rml_rule,
     references: list[str],
     record_column: str | None = None,
+    keep_missing: set[str] = frozenset(),
 ) -> pd.DataFrame:
     # TODO: this method repeats code from _read_json() in source/file.py
     json_data = json.loads(source_value)
@@ -54,8 +55,7 @@ def _read_inmemory_json(
             json_data, rml_rule.logical_source.iterator, stripped_references, filter_references,
             record_column,
         )
-        if None not in json_object.values()
-           and all(reference.split('.')[0] in json_object for reference in stripped_references)
+        if json_object_kept(json_object, stripped_references, keep_missing_fields(plain_references, keep_missing))
     ])
     json_df = alias_json_root_references(json_df, plain_references)
     if record_column is not None:
@@ -64,7 +64,8 @@ def _read_inmemory_json(
     # add columns with null values for those references in the mapping rule that are not present in the data file
     missing_references_in_df = list(set(references).difference(set(json_df.columns)))
     json_df[missing_references_in_df] = None
-    json_df.dropna(axis=0, how='any', inplace=True)
+    json_df.dropna(axis=0, how='any', inplace=True,
+                   subset=[r for r in json_df.columns if r not in keep_missing])
 
     return explode_filter_references(json_df, filter_references)
 
@@ -79,6 +80,7 @@ class PythonDataAdapter:
         references: set[str],
         python_source: dict | None = None,
         rml_mapping: Any | None = None,
+        keep_missing: set[str] = frozenset(),
     ) -> pd.DataFrame:
         source_key  = rml_rule.logical_source.value[1:-1]   # strip enclosing braces/quotes
         source_val  = (python_source or {})[source_key]
@@ -106,9 +108,9 @@ class PythonDataAdapter:
                 return with_record_index(data, refs)
             return pd.DataFrame(list(source_val), columns=refs)
         elif isinstance(source_val, dict):
-            return _read_inmemory_json(json.dumps(source_val), rml_rule, refs, record_column)
+            return _read_inmemory_json(json.dumps(source_val), rml_rule, refs, record_column, keep_missing)
         elif _check_if_json(source_val):
-            return _read_inmemory_json(source_val, rml_rule, refs, record_column)
+            return _read_inmemory_json(source_val, rml_rule, refs, record_column, keep_missing)
         else:
             raise ValueError(
                 f"PythonDataAdapter: unsupported in-memory data structure "
