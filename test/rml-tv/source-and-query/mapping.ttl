@@ -1,0 +1,13 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# rml:source names the file the query reads: only the rows of rml:query are
+# materialized, not those of the file as well
+<#People> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source "test/rml-tv/source-and-query/people.csv" ;
+        rml:referenceFormulation rml:CSV ;
+        rml:query "SELECT id, upper(name) AS name FROM 'test/rml-tv/source-and-query/people.csv' WHERE id = 1"
+    ] ;
+    rml:subjectMap [ rml:template "http://example.com/person/{id}" ] ;
+    rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "name" ] ] .

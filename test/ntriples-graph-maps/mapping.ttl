@@ -1,0 +1,30 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# The same triples in a constant graph, in graphs from a template, in blank-node
+# graphs and in the default graph.
+<#A> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/ntriples-graph-maps/data.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap [ rml:template "http://example.com/{id}" ; rml:graph ex:g1 ] ;
+    rml:predicateObjectMap [ rml:predicate ex:v ; rml:objectMap [ rml:reference "v" ] ] .
+
+<#B> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/ntriples-graph-maps/data.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap [ rml:template "http://example.com/{id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:v ; rml:objectMap [ rml:reference "v" ] ;
+        rml:graphMap [ rml:template "http://example.com/graph/{id}" ]
+    ] .
+
+<#C> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/ntriples-graph-maps/data.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap [ rml:template "http://example.com/{id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:v ; rml:objectMap [ rml:reference "v" ] ;
+        rml:graphMap [ rml:template "{id}" ; rml:termType rml:BlankNode ]
+    ] .
+
+<#D> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/ntriples-graph-maps/data.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap [ rml:template "http://example.com/{id}" ] ;
+    rml:predicateObjectMap [ rml:predicate ex:v ; rml:objectMap [ rml:reference "v" ] ] .

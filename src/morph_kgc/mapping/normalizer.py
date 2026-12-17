@@ -511,24 +511,32 @@ def mark_record_blank_nodes(mapping_graph: rdflib.Graph) -> rdflib.Graph:
     nothing, which is an error. Call this after the FNML translation, which
     turns ``fnml:functionValue`` into ``rml:functionExecution``.
     """
-    expression_filter = ', '.join(f'<{p}>' for p in _EXPRESSION_PROPERTIES)
+    # Read with triples() lookups, not SPARQL, since it runs on every mapping:
+    # a large mapping without blank-node term maps is looked at once per
+    # subject map (the only term maps that must have an expression).
+    expression_properties = [rdflib.URIRef(p) for p in _EXPRESSION_PROPERTIES]
+    term_type = rdflib.URIRef(RML_TERM_TYPE)
+    blank_node = rdflib.URIRef(RML_BLANK_NODE)
+
+    def has_expression(term_map) -> bool:
+        return any((term_map, p, None) in mapping_graph for p in expression_properties)
+
+    record_blank_node_maps = {
+        term_map for term_map in mapping_graph.subjects(term_type, blank_node) if not has_expression(term_map)
+    }
     for term_map_property in (RML_SUBJECT_MAP, RML_OBJECT_MAP, RML_GRAPH_MAP):
-        query = (
-            'SELECT DISTINCT ?x ?tm ?tt WHERE { '
-            f'?x <{term_map_property}> ?tm . '
-            f'OPTIONAL {{ ?tm <{RML_TERM_TYPE}> ?tt . }} '
-            f'FILTER NOT EXISTS {{ ?tm ?p ?v . FILTER ( ?p IN ( {expression_filter} ) ) }} }}'
-        )
-        for x, term_map, term_type in list(mapping_graph.query(query)):
-            if term_type is not None and str(term_type) == RML_BLANK_NODE:
+        for x, term_map in list(mapping_graph.subject_objects(rdflib.URIRef(term_map_property))):
+            if term_map in record_blank_node_maps:
                 mapping_graph.add((term_map, rdflib.URIRef(MORPH_RECORD_BLANK_NODE), term_map))
-            elif term_map_property == RML_SUBJECT_MAP:
+            elif term_map_property == RML_SUBJECT_MAP and not has_expression(term_map):
                 raise ValueError(
                     f'The subject map of triples map {str(x)!r} has no rml:constant, '
                     f'rml:template, rml:reference or rml:functionExecution. Only a '
                     f'subject map with rml:termType rml:BlankNode can leave out its '
                     f'expression (a new blank node for every record).'
                 )
+        if not record_blank_node_maps:
+            break  # only subject maps can be wrong
     return mapping_graph
 
 

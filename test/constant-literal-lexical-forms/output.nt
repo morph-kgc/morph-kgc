@@ -1,0 +1,6 @@
+<http://example.com/1> <http://example.com/double> "1.50"^^<http://www.w3.org/2001/XMLSchema#double> .
+<http://example.com/1> <http://example.com/plus> "+12"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/1> <http://example.com/zero> "012"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/1> <http://example.com/decimal> "2.50"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<http://example.com/1> <http://example.com/boolean> "1"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.com/1> <http://example.com/object> "0.10"^^<http://www.w3.org/2001/XMLSchema#decimal> .
