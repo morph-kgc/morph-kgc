@@ -1,0 +1,3 @@
+<http://example.org/person/1> <http://example.org/worksFor> <http://example.org/project/o1> .
+<http://example.org/person/3> <http://example.org/worksFor> <http://example.org/project/o1> .
+<http://example.org/project/o1> <http://example.org/kind> "internal" .

@@ -216,9 +216,12 @@ def _apply_fnml(
     position: str,
     termtype: str = RML_LITERAL,
     datatype: str = "",
+    columns_alias: str = "",
 ) -> pd.DataFrame:
     """
     Write serialised RDF term into data[position] for FNML execution maps.
+    The references of the execution are read from the columns prefixed by
+    *columns_alias*, as those of a template (the joined parent columns).
 
     With no term type, as for a language map, the value is written bare, the
     way _apply_template writes a reference- or template-valued one.
@@ -227,7 +230,7 @@ def _apply_fnml(
     if execution is None:
         raise KeyError(f'Function execution {fnml_execution!r} not found in the mapping.')
 
-    data = execute_fnml(data, execution, config)
+    data = execute_fnml(data, execution, config, columns_alias=columns_alias)
     data[fnml_execution] = data[fnml_execution].astype(str)
 
     t = termtype.strip()
@@ -273,7 +276,7 @@ def _write_term(
     elif tm.map_type == RML_EXECUTION:
         return _apply_fnml(
             data, tm.map_value, rml_mapping, config, position,
-            termtype=termtype, datatype=datatype,
+            termtype=termtype, datatype=datatype, columns_alias=columns_alias,
         )
     elif tm.map_type == MORPH_RECORD_BLANK_NODE:
         data[position] = record_blank_nodes(data[columns_alias + RECORD_INDEX_COLUMN], tm.map_value)

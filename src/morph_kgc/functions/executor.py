@@ -11,7 +11,11 @@ the result into a new column named after the execution id.
 
 Public API
 ----------
-execute_fnml(data, execution, config, in_recursion=False) -> pd.DataFrame
+execute_fnml(data, execution, config, in_recursion=False, columns_alias='') -> pd.DataFrame
+
+The references of the execution, nested ones included, are read from the
+columns *columns_alias* + reference (see param_resolver): "parent_" for the
+subject map of the parent of a referencing object map with a join condition.
 
 Results
 -------
@@ -41,6 +45,7 @@ def execute_fnml(
     execution: FNMLExecution,
     config=None,
     in_recursion: bool = False,
+    columns_alias: str = "",
 ) -> pd.DataFrame:
     """
     Execute *execution* against *data* rows and write the result into
@@ -69,9 +74,10 @@ def execute_fnml(
                 nested,
                 config,
                 in_recursion=True,
+                columns_alias=columns_alias,
             )
 
-    params   = resolve_params(data, execution, config, registered.parameters)
+    params   = resolve_params(data, execution, config, registered.parameters, columns_alias)
     function = registered.function
     # Checked before any row, so that a wrong rml:return fails the run at once.
     select   = _output_selector(registered, execution)
