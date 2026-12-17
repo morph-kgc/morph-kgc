@@ -1,0 +1,3 @@
+film,label,lang,dir,score,stype
+1,Great,en,ltr,9,integer
+2,Fine,ar,rtl,7.5,decimal

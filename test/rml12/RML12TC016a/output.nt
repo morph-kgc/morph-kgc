@@ -1,0 +1,6 @@
+<http://data.example.org/review/rev1> <http://data.example.org/about> <<( <http://data.example.org/film/2> <http://data.example.org/label> "Fine"@ar--rtl )>> .
+<http://data.example.org/review/rev2> <http://data.example.org/about> <<( <http://data.example.org/film/1> <http://data.example.org/label> "Great"@en--ltr )>> .
+<http://data.example.org/review/rev1> <http://data.example.org/about> <<( <http://data.example.org/film/2> <http://data.example.org/score> "7.5"^^<http://www.w3.org/2001/XMLSchema#decimal> )>> .
+<http://data.example.org/review/rev2> <http://data.example.org/about> <<( <http://data.example.org/film/1> <http://data.example.org/score> "9"^^<http://www.w3.org/2001/XMLSchema#integer> )>> .
+<http://data.example.org/review/rev1> <http://data.example.org/about> <<( <http://data.example.org/film/2> <http://data.example.org/title> "Fine"@AR )>> .
+<http://data.example.org/review/rev2> <http://data.example.org/about> <<( <http://data.example.org/film/1> <http://data.example.org/title> "Great"@EN )>> .
