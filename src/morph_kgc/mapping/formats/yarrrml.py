@@ -1432,7 +1432,8 @@ def _write_database_source(graph, node, source, label):
         formulation = _valid_formulation(formulation, label)
     if query is None and table is None and iterator is not None and formulation not in ('cypher', 'jsonpath', 'xpath'):
         # YARRRML 2 gives the query (sql2008query, the default) or the table (sql2008table) of a
-        # database as its iterator
+        # database as its iterator. The iterator of a database with the reference formulation
+        # cypher, jsonpath or xpath (of an unknown type, such as a document store) stays one
         if formulation == 'sql2008table':
             table = iterator
         else:
