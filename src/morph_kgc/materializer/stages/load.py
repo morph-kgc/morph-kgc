@@ -12,6 +12,7 @@ Public API
 load_data(config, rule, references, python_source=None, rml_mapping=None, null_tolerant=frozenset()) -> pd.DataFrame
 """
 
+import hashlib
 import json
 
 import pandas as pd
@@ -73,11 +74,29 @@ def _preprocess(
     if set_aside:
         kept = data.index.to_numpy()
         if record_index is not None:
-            data[RECORD_INDEX_COLUMN] = record_index.to_numpy()[kept]
+            # the record within its logical source: a triples map with several sources (or
+            # iterators) numbers the records of each from 0, so the source is part of it
+            data[RECORD_INDEX_COLUMN] = _logical_source_tag(rule) + "-" + record_index.astype(str).to_numpy()[kept]
         if tolerant_values is not None:
             for column in null_tolerant:
                 data[column] = tolerant_values[column].to_numpy()[kept]
     return data.drop_duplicates()
+
+
+def _logical_source_tag(rule: RMLRule) -> str:
+    """
+    A short tag of the logical source of *rule* (its source, iterator, reference
+    formulation and options), part of the record identity of blank nodes without
+    expression: records at the same position of two sources of one triples map
+    are different records.
+    """
+    logical_source = rule.logical_source
+    identity = repr((
+        logical_source.value_type, logical_source.value, logical_source.iterator,
+        logical_source.reference_formulation, logical_source.null_values, logical_source.encoding,
+        logical_source.compression, logical_source.xpath_namespaces, logical_source.csv_dialect,
+    ))
+    return hashlib.sha1(identity.encode("utf-8")).hexdigest()[:8]
 
 
 def _remove_source_null_values(data: pd.DataFrame, rule: RMLRule, references: set[str]) -> pd.DataFrame:

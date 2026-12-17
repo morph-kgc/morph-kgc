@@ -301,7 +301,19 @@ def _translate_fnml_to_rml(mapping_graph: rdflib.Graph) -> rdflib.Graph:
                 inner_blanks[0],
             ))
 
+    function_values = set(mapping_graph.objects(None, rdflib.URIRef(FNML_FUNCTION_VALUE)))
     mapping_graph.update(_FNML_DELETE_QUERY)
+    # The delete query keeps the rml:logicalSource of a function value (its source description may be
+    # shared with the calling triples map), and the rml:TriplesMap type a subject map gave it. Left
+    # without subject map and predicate-object maps, the node is no triples map: those two links are
+    # dropped, so that it is not validated as one.
+    for function_value in function_values:
+        if (function_value, rdflib.URIRef(RML_SUBJECT_MAP), None) in mapping_graph \
+                or (function_value, rdflib.URIRef(RML_PREDICATE_OBJECT_MAP), None) in mapping_graph:
+            continue
+        mapping_graph.remove((function_value, rdflib.URIRef(RML_LOGICAL_SOURCE), None))
+        for triples_map_class in (RML_TRIPLES_MAP_CLASS, RML_NON_ASSERTED_TRIPLES_MAP_CLASS):
+            mapping_graph.remove((function_value, rdflib.RDF.type, rdflib.URIRef(triples_map_class)))
     return mapping_graph
 
 

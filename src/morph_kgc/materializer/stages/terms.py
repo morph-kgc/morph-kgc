@@ -69,8 +69,9 @@ def blank_node_label(value: str) -> str:
 def record_blank_nodes(records: pd.Series, key: str) -> pd.Series:
     """
     The blank nodes of a blank-node term map without expression, whose *key*
-    the parser gave it: one for each record, by its position in the logical
-    source ('_:_r3-17' for record 17 and key 3). blank_node_label never writes
+    the parser gave it: one for each record, by a tag of its logical source and
+    its position there ('_:_r3-1a2b3c4d-17' for record 17 and key 3, see
+    load._logical_source_tag). blank_node_label never writes
     a '_' that is not followed by two hex digits, so no blank node generated
     from a value has such a label, and the key keeps those of different term
     maps apart.

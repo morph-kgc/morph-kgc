@@ -25,6 +25,7 @@ import re
 import tarfile
 import zipfile
 import pandas as pd
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as et
 from io import BytesIO, StringIO
@@ -134,6 +135,34 @@ def _read_source_bytes(rml_rule) -> bytes:
         data = Path(source).read_bytes()
     if _is_compressed(rml_rule):
         data = _decompress(data, rml_rule.logical_source.compression, source)
+    else:
+        data = _decompress_by_extension(data, source)
+    return data
+
+
+# The compressions pandas infers from the extension of a file (compression='infer'), for the sources
+# read as bytes here, which declare no rml:compression
+_EXTENSION_COMPRESSIONS = (
+    (('.tar.gz', '.tgz'), RML_COMPRESSION_TAR_GZ),
+    (('.tar.xz', '.txz'), RML_COMPRESSION_TAR_XZ),
+    (('.gz',), RML_COMPRESSION_GZIP),
+    (('.zip',), RML_COMPRESSION_ZIP),
+)
+
+
+def _decompress_by_extension(data: bytes, source: str) -> bytes:
+    """The content of a source whose file extension tells its compression, as pandas infers it."""
+    path = urllib.parse.urlparse(source).path if _is_url(source) else source
+    name = path.lower()
+    for extensions, compression in _EXTENSION_COMPRESSIONS:
+        if name.endswith(extensions):
+            return _decompress(data, compression, source)
+    if name.endswith('.bz2'):
+        import bz2
+        return bz2.decompress(data)
+    if name.endswith('.xz'):
+        import lzma
+        return lzma.decompress(data)
     return data
 
 

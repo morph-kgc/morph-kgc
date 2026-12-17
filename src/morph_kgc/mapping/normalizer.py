@@ -564,15 +564,68 @@ def get_triples_maps(mapping_graph: rdflib.Graph) -> set:
     return triples_maps
 
 
+def _description_signature(mapping_graph: rdflib.Graph, node, ancestors: frozenset = frozenset()):
+    """
+    A hashable signature of the description of *node*: the node itself for an
+    IRI or a literal, and for a blank node the sorted signatures of its
+    properties and their values, so that identical descriptions parsed as
+    distinct blank nodes (from several files) have the same signature.
+    """
+    if not isinstance(node, rdflib.BNode):
+        return node
+    if node in ancestors:  # a cycle of blank nodes: told apart by identity
+        return node
+    ancestors = ancestors | {node}
+    return tuple(sorted(
+        ((p, _description_signature(mapping_graph, o, ancestors)) for p, o in mapping_graph.predicate_objects(node)),
+        key=repr,
+    ))
+
+
+def _merge_identical_descriptions(mapping_graph: rdflib.Graph, triples_map, term_property: rdflib.URIRef) -> None:
+    """
+    Keep one of the identical blank-node descriptions a triples map has for
+    *term_property*: a triples map declared in several mapping files of a data
+    source, each repeating its logical source and subject map, is one triples
+    map (as in Morph-KGC 2.11.0). The other descriptions are removed, and the
+    references to them point to the kept one.
+    """
+    values = sorted(mapping_graph.objects(triples_map, term_property), key=str)
+    blank_values = [value for value in values if isinstance(value, rdflib.BNode)]
+    if len(values) < 2 or len(blank_values) != len(values):
+        return
+    signatures = {value: _description_signature(mapping_graph, value) for value in blank_values}
+    kept = blank_values[0]
+    for value in blank_values[1:]:
+        if signatures[value] != signatures[kept]:
+            return
+    for value in blank_values[1:]:
+        for subject, predicate in list(mapping_graph.subject_predicates(value)):
+            mapping_graph.remove((subject, predicate, value))
+            mapping_graph.add((subject, predicate, kept))
+        _remove_description(mapping_graph, value)
+
+
+def _remove_description(mapping_graph: rdflib.Graph, node) -> None:
+    """Remove the description of blank node *node*, and of the blank nodes only it refers to."""
+    for _, _, value in list(mapping_graph.triples((node, None, None))):
+        mapping_graph.remove((node, None, value))
+        if isinstance(value, rdflib.BNode) and (None, None, value) not in mapping_graph:
+            _remove_description(mapping_graph, value)
+
+
 def validate_triples_maps(mapping_graph: rdflib.Graph) -> None:
     """
     Raise ``ValueError`` if a triples map has no or several logical sources, or
     no or several subject maps (``rml:subject`` counts as a subject map). Such a
     triples map would otherwise give no mapping rules, and be dropped silently
     (RMLTC0012c expects an error for a triples map without subject map).
+    Identical descriptions, as when a triples map is declared in several mapping
+    files of a data source, count as one and are merged.
     """
     for triples_map in sorted(get_triples_maps(mapping_graph), key=str):
         for term_property, name in ((RML_LOGICAL_SOURCE, 'rml:logicalSource'), (RML_SUBJECT_MAP, 'rml:subjectMap')):
+            _merge_identical_descriptions(mapping_graph, triples_map, rdflib.URIRef(term_property))
             count = len(set(mapping_graph.objects(triples_map, rdflib.URIRef(term_property))))
             if count != 1:
                 raise ValueError(

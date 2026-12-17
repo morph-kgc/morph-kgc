@@ -18,6 +18,11 @@ def test_yarrrml2_csv_delimiter_multi_character(yarrrml2):
     yarrrml2.assert_output(__file__, 'mapping_multi.yml', 'output_multi.nq')
 
 
+def test_yarrrml2_csv_delimiter_multi_character_gzip(yarrrml2):
+    # a .gz file is decompressed as pandas infers it from the extension, also when it is read as text
+    yarrrml2.assert_output(__file__, 'mapping_multi_gz.yml', 'output_multi.nq')
+
+
 def test_yarrrml2_csv_delimiter_as_rml(yarrrml2):
     graph = yarrrml2.rml(__file__)
     (table,) = yarrrml2.rml_objects(graph, RML_SOURCE)
