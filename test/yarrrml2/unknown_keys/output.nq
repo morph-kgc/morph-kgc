@@ -1,0 +1,4 @@
+<http://example.com/1> <http://example.com/name> "Ann" .
+<http://example.com/1> <http://example.com/upper> "ANN" .
+<http://example.com/1> <http://example.com/condition> "x" .
+<http://example.com/inline/1> <http://example.com/name> "Ann" <http://example.com/graph> .

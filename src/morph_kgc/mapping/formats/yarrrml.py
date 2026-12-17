@@ -287,6 +287,101 @@ def _normalize_yarrrml_key_names(document):
     return result
 
 
+# ── Unknown keys ─────────────────────────────────────────────────────────────
+
+# the keys of each position of a YARRRML document (after the short keys are replaced by their long
+# key): those of YARRRML 2, of its extensions (remote files, Web of Things, views) and of older
+# Morph-KGC documents (external, query, table, queryFormulation, the type, language and datatype of a
+# predicate-object combination). YARRRML 2: a processor SHOULD warn about any other key (PR #419)
+_ROOT_KEYS = frozenset({'prefixes', 'base', 'ruleBase', 'sources', 'targets', 'mappings', 'authors', 'external'})
+_SOURCE_KEYS = frozenset({
+    'access', 'type', 'referenceFormulation', 'iterator', 'delimiter', 'encoding', 'compression', 'nullValues',
+    'root', 'namespaces', 'credentials', 'query', 'table', 'queryFormulation',
+    'viewOn', 'fields', 'leftJoin', 'innerJoin', 'annotations', 'contentType', 'operationType', 'security',
+})
+_MAPPING_KEYS = frozenset({'sources', 'subjects', 'predicateobjects', 'graphs', 'condition', 'base'})
+_PREDICATE_OBJECT_KEYS = frozenset({'predicates', 'objects', 'graphs', 'inversepredicates', 'condition', 'type',
+                                    'language', 'datatype', 'targets'})
+# a subject, predicate, object, graph, datatype or language, also one with a function
+_TERM_KEYS = frozenset({'value', 'type', 'datatype', 'language', 'function', 'parameters', 'return', 'condition',
+                        'targets', 'mappings'})
+# a function of a condition
+_FUNCTION_KEYS = frozenset({'function', 'parameters', 'return'})
+_PARAMETER_KEYS = frozenset({'parameter', 'value', 'type', 'from'})
+
+
+def _warn_unknown_keys(document):
+    """Warn about every key that neither YARRRML 2 nor an extension defines, as the key is ignored."""
+
+    def check(value, keys, where):
+        for key in value:
+            if key not in keys:
+                LOGGER.warning(f'Found the unknown key `{key}` {where}, it is ignored.')
+
+    def source(value, where):
+        if isinstance(value, list):
+            for item in value:
+                source(item, where)
+        elif isinstance(value, dict):
+            check(value, _SOURCE_KEYS, where)
+
+    def parameters(value, label):
+        for parameter in _as_list(value):
+            if isinstance(parameter, dict):
+                check(parameter, _PARAMETER_KEYS, f'in a function parameter of {label}')
+                term(parameter.get('value'), label)
+            elif isinstance(parameter, list):
+                for item in parameter[1:]:
+                    term(item, label)
+
+    def condition(value, label):
+        for item in _as_list(value):
+            if isinstance(item, dict):
+                check(item, _FUNCTION_KEYS, f'in a condition of {label}')
+                parameters(item.get('parameters'), label)
+            elif isinstance(item, list):
+                for expression in item:
+                    term(expression, label)
+
+    def term(value, label, position='term'):
+        if isinstance(value, list):
+            for item in value:
+                term(item, label, position)
+        elif isinstance(value, dict):
+            check(value, _TERM_KEYS, f'in the {"function" if "function" in value else position} of {label}')
+            parameters(value.get('parameters'), label)
+            condition(value.get('condition'), label)
+            for key in ('datatype', 'language'):
+                if isinstance(value.get(key), dict):
+                    term(value[key], label, key)
+
+    check(document, _ROOT_KEYS, 'at the root of the YARRRML document')
+    if isinstance(document.get('sources'), dict):
+        for name, value in document['sources'].items():
+            source(value, f'in the YARRRML source `{name}`')
+    for name, mapping in (document.get('mappings') or {}).items():
+        if not isinstance(mapping, dict):
+            continue
+        label = f'the YARRRML mapping `{name}`'
+        check(mapping, _MAPPING_KEYS, f'in {label}')
+        source(mapping.get('sources'), f'in a source of {label}')
+        condition(mapping.get('condition'), label)
+        for key, position in (('subjects', 'subject'), ('graphs', 'graph')):
+            term(mapping.get(key), label, position)
+        for po in _as_list(mapping.get('predicateobjects')):
+            if isinstance(po, dict):
+                check(po, _PREDICATE_OBJECT_KEYS, f'in a predicate-object combination of {label}')
+                condition(po.get('condition'), label)
+                for key, position in (('predicates', 'predicate'), ('inversepredicates', 'predicate'),
+                                      ('objects', 'object'), ('graphs', 'graph')):
+                    term(po.get(key), label, position)
+                for key in ('datatype', 'language'):
+                    if isinstance(po.get(key), dict):
+                        term(po[key], label, key)
+            elif isinstance(po, list):
+                term(po, label)
+
+
 def _add_default_prefixes(mappings):
     default_prefixes = {
         'rml': RML_NAMESPACE,
@@ -1453,11 +1548,7 @@ def _term_description(value, label='YARRRML mapping'):
 
 def _po_description(value, mapping_name):
     if isinstance(value, dict):
-        allowed = {'predicates', 'objects', 'graphs', 'inversepredicates', 'condition',
-                   'type', 'language', 'datatype', 'targets'}
-        for key in value.keys() - allowed:
-            LOGGER.warning(f'Unknown key `{key}` in a predicate-object combination of the YARRRML mapping '
-                           f'`{mapping_name}`, it is ignored.')
+        # its unknown keys are warned about when the document is loaded (_warn_unknown_keys)
         return value
     if not isinstance(value, list) or len(value) not in (2, 3):
         raise ValueError(f'A predicate-object shortcut of the YARRRML mapping `{mapping_name}` takes a predicate, '
@@ -2191,6 +2282,7 @@ def load_yarrrml(yarrrml_file, *, as_rml=False):
         raise ValueError(f'The YARRRML document `{yarrrml_file}` must be a YAML mapping.')
 
     document = _normalize_yarrrml_key_names(document)
+    _warn_unknown_keys(document)
     if document.get('prefixes', {}) is None:
         document.pop('prefixes')
     if any(not prefix or str(prefix).endswith('.') for prefix in document.get('prefixes', {})):
