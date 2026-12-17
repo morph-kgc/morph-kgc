@@ -26,7 +26,7 @@ from .model import (
 )
 from ..functions.model import FNMLExecution, InputBinding, ValueBinding
 from .normalizer import normalize_mapping_graph, validate_mapping, mark_record_blank_nodes
-from .formats.rml import parse_rml_file, normalize_rml_file_graph, uses_legacy_vocabulary
+from .formats.rml import parse_rml_file, normalize_rml_file_graph, uses_legacy_vocabulary, csv_dialect
 from .formats.r2rml import r2rml_to_rml
 from .formats.yarrrml import load_yarrrml
 from .partitioner import MappingPartitioner
@@ -602,7 +602,9 @@ def _get_logical_source_options(mapping_graph, logical_source_node, triples_map_
       description (``formats/rml.py`` moves them to the logical source when it
       replaces a path description by its path; other descriptions keep them);
     - the ``rml:namespace`` declarations of an ``rml:XPathReferenceFormulation``
-      given as a resource of its own: the source is then read as XPath.
+      given as a resource of its own: the source is then read as XPath;
+    - the CSVW dialect of a ``csvw:Table`` source (``formats/rml.py`` links it
+      to the logical source).
 
     Options that are absent are left out of the dict.
     """
@@ -625,6 +627,9 @@ def _get_logical_source_options(mapping_graph, logical_source_node, triples_map_
         mapping_graph, nodes, RML_COMPRESSION, _VALID_COMPRESSIONS, triples_map_id)
     if compression:
         options['compression'] = compression
+    dialect = csv_dialect(mapping_graph, nodes, triples_map_id)  # of a csvw:Table source
+    if dialect:
+        options['csv_dialect'] = dialect
 
     reference_formulation = mapping_graph.value(logical_source_node, rdflib.URIRef(RML_REFERENCE_FORMULATION))
     if reference_formulation is not None and reference_formulation != rdflib.URIRef(RML_XPATH):
@@ -698,6 +703,7 @@ def _get_logical_source_descriptions(mapping_graph, logical_source_node, triples
             'encoding': options.get('encoding'),
             'compression': options.get('compression'),
             'xpath_namespaces': options.get('xpath_namespaces'),
+            'csv_dialect': options.get('csv_dialect'),
         }
         for value_type, value in sources
         for iterator in iterators
@@ -896,6 +902,7 @@ def _get_logical_source_options_identity(logical_source: LogicalSource) -> tuple
         logical_source.encoding,
         logical_source.compression,
         logical_source.xpath_namespaces,
+        logical_source.csv_dialect,
     )
 
 
@@ -1250,7 +1257,9 @@ class MappingParser:
         KG-Construct CG: the references of legacy RML and R2RML mappings give
         simple literals. The datatype is decided per reference, not per value:
         one value of the reference in the source that is not an integer gives
-        simple literals for all of them.
+        simple literals for all of them. Values that are dropped as missing (the
+        ``rml:null`` values of the source and the ``na_values`` of the
+        configuration) give no literal, so they do not count.
         """
         from jsonpath import JSONPath
         from ..source.file import load_json_source, json_reference_values
@@ -1267,7 +1276,8 @@ class MappingParser:
             if not files or any(self.legacy_mapping_files.get(f, False) for f in files):
                 continue
             candidates[(str(rule.logical_source.value), str(rule.logical_source.iterator),
-                        rule.logical_source.encoding, rule.logical_source.compression)].append(rule)
+                        rule.logical_source.encoding, rule.logical_source.compression,
+                        rule.logical_source.null_values)].append(rule)
 
         # each JSON source is parsed once, and the values of each reference are
         # looked at on their own: read together, a record missing one reference
@@ -1279,6 +1289,11 @@ class MappingParser:
                 records = JSONPath(rules[0].logical_source.iterator).parse(load_json_source(rules[0]))
             except Exception:
                 continue
+            # the values that load_data drops as missing, compared as it does, as strings;
+            # None (a reference without value) still counts: it turns integers into floats
+            missing = set(self.config.na_values or [])
+            if rules[0].logical_source.null_values:
+                missing.update(json.loads(rules[0].logical_source.null_values))
             is_integer: dict[str, bool] = {}
             for rule in rules:
                 reference = rule.object_.map_value
@@ -1287,6 +1302,7 @@ class MappingParser:
                         values = json_reference_values(records, reference)
                     except Exception:
                         values = []
+                    values = [value for value in values if value is None or str(value) not in missing]
                     # bool is a subclass of int, but JSON true is not an integer
                     is_integer[reference] = bool(values) and all(type(value) is int for value in values)
                 if is_integer[reference]:

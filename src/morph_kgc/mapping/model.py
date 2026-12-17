@@ -112,6 +112,8 @@ class LogicalSource:
     xpath_namespaces : the ``rml:namespace`` declarations of an
         ``rml:XPathReferenceFormulation``, as a JSON object from prefix to
         namespace URL.
+    csv_dialect : the CSVW dialect of a ``csvw:Table`` source, as a JSON object
+        (``delimiter``, ``quoteChar``, ``commentPrefix``, ``header``, ``trim``).
     """
     format_: str     # RDB, CSV, JSON, XML, PARQUET, …
     value_type: str  # rml:query, rml:tableName, rml:source
@@ -123,6 +125,7 @@ class LogicalSource:
     encoding: Optional[str] = None
     compression: Optional[str] = None
     xpath_namespaces: Optional[str] = None
+    csv_dialect: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
