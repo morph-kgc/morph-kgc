@@ -8,6 +8,7 @@ __license__ = "Apache-2.0"
 import rdflib
 
 from ..constants import (
+    RML_LOGICAL_SOURCE_CLASS, RML_SUBJECT_MAP_CLASS, RML_TERM_MAP_CLASS,
     RML_NAMESPACE,
     RDF_REIFIES,
     RML_TRIPLES_MAP_CLASS,
@@ -564,42 +565,55 @@ def get_triples_maps(mapping_graph: rdflib.Graph) -> set:
     return triples_maps
 
 
-def _description_signature(mapping_graph: rdflib.Graph, node, ancestors: frozenset = frozenset()):
+def _description_signature(mapping_graph: rdflib.Graph, node, ancestors: tuple = (), described: bool = False):
     """
     A hashable signature of the description of *node*: the node itself for an
-    IRI or a literal, and for a blank node the sorted signatures of its
-    properties and their values, so that identical descriptions parsed as
-    distinct blank nodes (from several files) have the same signature.
+    IRI or a literal, and for a blank node (or the *described* top node) the
+    sorted signatures of its properties and their values, so that identical
+    descriptions parsed as distinct blank nodes (from several files) have the
+    same signature. A reference back to a node being described, such as the
+    self-loop mark_record_blank_nodes adds, is signed by how far up it points.
     """
-    if not isinstance(node, rdflib.BNode):
+    if node in ancestors:
+        return ('<back>', len(ancestors) - ancestors.index(node))
+    if not isinstance(node, rdflib.BNode) and not described:
         return node
-    if node in ancestors:  # a cycle of blank nodes: told apart by identity
-        return node
-    ancestors = ancestors | {node}
+    ancestors = ancestors + (node,)
     return tuple(sorted(
-        ((p, _description_signature(mapping_graph, o, ancestors)) for p, o in mapping_graph.predicate_objects(node)),
+        ((p, _description_signature(mapping_graph, o, ancestors)) for p, o in mapping_graph.predicate_objects(node)
+         if not (p == rdflib.RDF.type and o in _DESCRIPTION_CLASSES)),
         key=repr,
     ))
 
 
+# The classes that only restate what a description is, left out of its signature: a named logical source
+# typed rml:LogicalSource is the same as an untyped copy of it written inline
+_DESCRIPTION_CLASSES = frozenset(rdflib.URIRef(c) for c in (
+    RML_LOGICAL_SOURCE_CLASS, RML_SUBJECT_MAP_CLASS, RML_TERM_MAP_CLASS,
+))
+
+
 def _merge_identical_descriptions(mapping_graph: rdflib.Graph, triples_map, term_property: rdflib.URIRef) -> None:
     """
-    Keep one of the identical blank-node descriptions a triples map has for
-    *term_property*: a triples map declared in several mapping files of a data
+    Keep one of the identical descriptions a triples map has for
+    *term_property* (the named one, if one is an IRI and the others blank
+    copies of it): a triples map declared in several mapping files of a data
     source, each repeating its logical source and subject map, is one triples
     map (as in Morph-KGC 2.11.0). The other descriptions are removed, and the
     references to them point to the kept one.
     """
     values = sorted(mapping_graph.objects(triples_map, term_property), key=str)
     blank_values = [value for value in values if isinstance(value, rdflib.BNode)]
-    if len(values) < 2 or len(blank_values) != len(values):
+    named_values = [value for value in values if not isinstance(value, rdflib.BNode)]
+    if len(values) < 2 or len(named_values) > 1:
         return
-    signatures = {value: _description_signature(mapping_graph, value) for value in blank_values}
-    kept = blank_values[0]
-    for value in blank_values[1:]:
-        if signatures[value] != signatures[kept]:
-            return
-    for value in blank_values[1:]:
+    # a named description (an IRI) is kept, and blank copies of it written inline in other files merged
+    kept = named_values[0] if named_values else blank_values[0]
+    signature = _description_signature(mapping_graph, kept, described=True)
+    duplicates = [value for value in blank_values if value != kept]
+    if any(_description_signature(mapping_graph, value, described=True) != signature for value in duplicates):
+        return
+    for value in duplicates:
         for subject, predicate in list(mapping_graph.subject_predicates(value)):
             mapping_graph.remove((subject, predicate, value))
             mapping_graph.add((subject, predicate, kept))

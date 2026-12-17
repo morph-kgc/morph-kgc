@@ -35,3 +35,17 @@ def test_valid_triples_maps_same_file_twice():
 def test_valid_triples_maps_fnml_function_value(mapping):
     # an old-style FNML function value is no triples map, also with a subject map or a type
     assert _materialize(mapping) == {'<http://example.com/1> <http://example.com/name> "ANN"'}
+
+
+def test_valid_triples_maps_blank_subject_maps_across_files():
+    # subject maps without expression (a fresh blank node per record) repeated across files
+    triples = _materialize('blank_name.ttl', 'blank_id.ttl')
+    assert len(triples) == 2
+    assert len({triple.split(' ')[0] for triple in triples}) == 1  # the same record's blank node
+
+
+def test_valid_triples_maps_named_and_inline_logical_source():
+    assert _materialize('named_source.ttl', 'header_id.ttl') == {
+        '<http://example.com/1> <http://example.com/name> "Ann"',
+        '<http://example.com/1> <http://example.com/id> "1"',
+    }

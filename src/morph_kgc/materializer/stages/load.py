@@ -14,10 +14,11 @@ load_data(config, rule, references, python_source=None, rml_mapping=None, null_t
 
 import hashlib
 import json
+import os
 
 import pandas as pd
 
-from ...constants import RDB, PGDB, ORACLE, FILE_SOURCE_TYPES, IN_MEMORY_TYPES, RECORD_INDEX_COLUMN
+from ...constants import RDB, PGDB, ORACLE, FILE_SOURCE_TYPES, IN_MEMORY_TYPES, RECORD_INDEX_COLUMN, RML_SOURCE
 from ...mapping.model import RMLRule
 from ...utils import normalize_oracle_identifier_casing, remove_null_values_from_dataframe
 from ...source import get_adapter
@@ -89,11 +90,20 @@ def _logical_source_tag(rule: RMLRule) -> str:
     formulation and options), part of the record identity of blank nodes without
     expression: records at the same position of two sources of one triples map
     are different records.
+
+    The tag is that of the data read, not of how the mapping writes it: a removed
+    self-join, or a triple-term map without join condition, builds the blank node
+    of its parent from its own records, from a logical source that may only be
+    written differently (no reference formulation, "./data.csv" for "data.csv").
+    So it covers what _remove_self_joins_no_condition compares (the source, the
+    iterator and the RML-IO options), with a file path normalized.
     """
     logical_source = rule.logical_source
+    value = str(logical_source.value)
+    if logical_source.value_type == RML_SOURCE and "://" not in value:
+        value = os.path.normpath(value)
     identity = repr((
-        logical_source.value_type, logical_source.value, logical_source.iterator,
-        logical_source.reference_formulation, logical_source.null_values, logical_source.encoding,
+        value, str(logical_source.iterator), logical_source.null_values, logical_source.encoding,
         logical_source.compression, logical_source.xpath_namespaces, logical_source.csv_dialect,
     ))
     return hashlib.sha1(identity.encode("utf-8")).hexdigest()[:8]

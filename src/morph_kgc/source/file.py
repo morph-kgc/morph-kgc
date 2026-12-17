@@ -14,11 +14,12 @@ The adapter is registered for every string in FILE_SOURCE_TYPES by
 source/__init__.py.
 """
 
-from typing import Any
+from typing import Any, Optional
 
 import codecs
 import duckdb
 import gzip
+import importlib
 import json
 import logging
 import re
@@ -148,22 +149,40 @@ _EXTENSION_COMPRESSIONS = (
     (('.gz',), RML_COMPRESSION_GZIP),
     (('.zip',), RML_COMPRESSION_ZIP),
 )
+# tar archives and single files that have no rml:compression value
+_EXTENSION_TAR_MODES = ((('.tar.bz2', '.tbz2', '.tbz'), 'r:bz2'), (('.tar',), 'r:'))
+_EXTENSION_STREAMS = (('.bz2', 'bz2'), ('.xz', 'lzma'))
+
+
+def _extension_compression(source: str) -> Optional[str]:
+    """The extension of *source* (a path or a URL) that tells its compression, if any."""
+    name = (urllib.parse.urlparse(source).path if _is_url(source) else source).lower()
+    extensions = [e for es, _ in _EXTENSION_COMPRESSIONS + _EXTENSION_TAR_MODES for e in es]
+    extensions += [e for e, _ in _EXTENSION_STREAMS]
+    return next((e for e in extensions if name.endswith(e)), None)
 
 
 def _decompress_by_extension(data: bytes, source: str) -> bytes:
     """The content of a source whose file extension tells its compression, as pandas infers it."""
-    path = urllib.parse.urlparse(source).path if _is_url(source) else source
-    name = path.lower()
+    extension = _extension_compression(source)
+    if extension is None:
+        return data
     for extensions, compression in _EXTENSION_COMPRESSIONS:
-        if name.endswith(extensions):
+        if extension in extensions:
             return _decompress(data, compression, source)
-    if name.endswith('.bz2'):
-        import bz2
-        return bz2.decompress(data)
-    if name.endswith('.xz'):
-        import lzma
-        return lzma.decompress(data)
-    return data
+    try:
+        for extensions, mode in _EXTENSION_TAR_MODES:
+            if extension in extensions:
+                with tarfile.open(fileobj=BytesIO(data), mode=mode) as archive:
+                    members = {member.name: member for member in archive.getmembers() if member.isfile()}
+                    return archive.extractfile(members[_archive_member(list(members), source)]).read()
+        module = dict(_EXTENSION_STREAMS)[extension]
+        return importlib.import_module(module).decompress(data)
+    except (OSError, EOFError, ValueError, tarfile.TarError) as e:
+        if isinstance(e, ValueError) and 'holds no data file' in str(e):
+            raise
+        raise ValueError(f"The source {source!r} could not be decompressed as its extension {extension!r} "
+                         f"says: {e}") from e
 
 
 def _utf16_codec_without_bom(data: bytes) -> str:
@@ -555,8 +574,8 @@ def load_json_source(rml_rule) -> Any:
     source = _source_uri(rml_rule)
     encoding = _source_encoding(rml_rule)
 
-    if encoding or _is_compressed(rml_rule):
-        # RML-IO rml:encoding and rml:compression
+    if encoding or _is_compressed(rml_rule) or _extension_compression(source):
+        # RML-IO rml:encoding and rml:compression, or a compression the extension tells
         data = _read_source_bytes(rml_rule)
         return json.loads(_decode(data, encoding, source) if encoding else data)
     if _is_url(source):
@@ -660,8 +679,8 @@ def _read_xml(rml_rule, references, record_column=None):
     declared_namespaces = json.loads(xpath_namespaces) if xpath_namespaces else None
     encoding = _source_encoding(rml_rule)
 
-    if encoding or _is_compressed(rml_rule):
-        # RML-IO rml:encoding and rml:compression
+    if encoding or _is_compressed(rml_rule) or _extension_compression(source):
+        # RML-IO rml:encoding and rml:compression, or a compression the extension tells
         data = _read_source_bytes(rml_rule)
         if encoding:
             xml_file = StringIO(_decode(data, encoding, source))

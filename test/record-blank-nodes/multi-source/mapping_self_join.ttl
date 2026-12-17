@@ -1,0 +1,14 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://ex/> .
+
+# a self-join removed although the two triples maps write the same source differently (without and
+# with reference formulation): the parent's blank nodes are those of its records
+ex:P a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/record-blank-nodes/multi-source/a.csv" ] ;
+  rml:subjectMap [ rml:termType rml:BlankNode ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "name" ] ] .
+ex:C a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/record-blank-nodes/multi-source/a.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://ex/c/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:rel ;
+      rml:objectMap [ rml:parentTriplesMap ex:P ; rml:joinCondition [ rml:child "id" ; rml:parent "id" ] ] ] .

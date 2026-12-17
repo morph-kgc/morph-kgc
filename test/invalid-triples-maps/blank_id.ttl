@@ -1,0 +1,8 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# the triples map is also declared, with the same logical source and subject map, in blank_name.ttl
+ex:TM a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/invalid-triples-maps/people.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:termType rml:BlankNode ] ;
+  rml:predicateObjectMap [ rml:predicate ex:id ; rml:objectMap [ rml:reference "id" ] ] .
