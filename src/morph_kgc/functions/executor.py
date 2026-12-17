@@ -11,7 +11,11 @@ the result into a new column named after the execution id.
 
 Public API
 ----------
-execute_fnml(data, execution, config, in_recursion=False) -> pd.DataFrame
+execute_fnml(data, execution, config, in_recursion=False, columns_alias='') -> pd.DataFrame
+
+The references of the execution, nested ones included, are read from the
+columns *columns_alias* + reference (see param_resolver): "parent_" for the
+subject map of the parent of a referencing object map with a join condition.
 
 Results
 -------
@@ -20,7 +24,10 @@ the first declared output without it) of what the function returned, see
 :meth:`RegisteredFunction.output_position`. A boolean is written as its
 xsd:boolean lexical form, "true" or "false", the form the GREL boolean
 functions return, so that it reads the same as the condition of another
-function (grel:controls_if, rml-fn:IF) and as a literal.
+function (grel:controls_if, rml-fn:IF) and as a literal. Only a Python
+bool (or NumPy bool), on its own or as an item of a list result, is written
+so; any other value keeps its form: the integers 0 and 1, and strings such as
+"True" (2.11.0 wrote a bool "True" or "False").
 """
 
 import numpy as np
@@ -41,6 +48,7 @@ def execute_fnml(
     execution: FNMLExecution,
     config=None,
     in_recursion: bool = False,
+    columns_alias: str = "",
 ) -> pd.DataFrame:
     """
     Execute *execution* against *data* rows and write the result into
@@ -69,9 +77,10 @@ def execute_fnml(
                 nested,
                 config,
                 in_recursion=True,
+                columns_alias=columns_alias,
             )
 
-    params   = resolve_params(data, execution, config, registered.parameters)
+    params   = resolve_params(data, execution, config, registered.parameters, columns_alias)
     function = registered.function
     # Checked before any row, so that a wrong rml:return fails the run at once.
     select   = _output_selector(registered, execution)

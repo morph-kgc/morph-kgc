@@ -11,8 +11,13 @@ that the function callable expects.
 
 Public API
 ----------
-resolve_params(data, execution, config, decorator_params) -> dict[str, list]
+resolve_params(data, execution, config, decorator_params, columns_alias='') -> dict[str, list]
   Returns {function_param_name: [value_per_row, ...], ...}
+
+The references of the value maps are read from the columns of *data* named
+*columns_alias* followed by the reference: the prefix of the joined parent
+columns ("parent_") when the execution belongs to the subject map of the parent
+of a referencing object map, empty otherwise.
 """
 
 import re
@@ -78,12 +83,14 @@ def _iri_safe(values: pd.Series, config) -> pd.Series:
     return values.apply(encode_value)
 
 
-def _expand_template(data: pd.DataFrame, template: str, iri: bool = False, config=None) -> list:
+def _expand_template(
+    data: pd.DataFrame, template: str, iri: bool = False, config=None, columns_alias: str = "",
+) -> list:
     """Resolve an rml:template against *data* rows, return list of strings."""
     result = pd.Series([""] * len(data), index=data.index)
     for text, is_reference in parse_template(template):
         if is_reference:
-            values = data[text].astype(str)
+            values = data[columns_alias + text].astype(str)
             result = result + (_iri_safe(values, config) if iri else values)
         else:
             result = result + text
@@ -94,6 +101,7 @@ def _resolve_value_binding(
     data: pd.DataFrame,
     vb: ValueBinding,
     config=None,
+    columns_alias: str = "",
 ) -> list:
     """Turn one ValueBinding into a per-row value list (non-EXECUTION types)."""
     if vb.term_type in RML_IRI_TERM_TYPES:
@@ -104,18 +112,19 @@ def _resolve_value_binding(
             values = pd.Series([vb.map_value] * len(data), index=data.index, dtype=object)
         elif vb.map_type == RML_TEMPLATE:
             values = pd.Series(
-                _expand_template(data, vb.map_value, iri=vb.term_type == RML_IRI, config=config),
+                _expand_template(data, vb.map_value, iri=vb.term_type == RML_IRI, config=config,
+                                 columns_alias=columns_alias),
                 index=data.index, dtype=object,
             )
         else:
-            values = data[vb.map_value].astype(str)
+            values = data[columns_alias + vb.map_value].astype(str)
         return list(resolve_relative_iris(values, getattr(config, "base_iri", "")))
     if vb.map_type == RML_CONSTANT:
         return [vb.map_value] * len(data)
     if vb.map_type == RML_TEMPLATE:
-        return _expand_template(data, vb.map_value)
+        return _expand_template(data, vb.map_value, columns_alias=columns_alias)
     # RML_REFERENCE (or fallback)
-    return list(data[vb.map_value])
+    return list(data[columns_alias + vb.map_value])
 
 
 def _build_param_lookup(execution: FNMLExecution) -> dict[str, list[ValueBinding]]:
@@ -183,6 +192,7 @@ def resolve_params(
     execution: FNMLExecution,
     config,
     decorator_params: dict,
+    columns_alias: str = "",
 ) -> dict[str, list]:
     """
     Build the concrete parameter dict expected by the function callable.
@@ -213,7 +223,7 @@ def resolve_params(
                     value
                     for parameter_iri in positions[position]
                     for value in param_lookup[parameter_iri]
-                ], config)
+                ], config, columns_alias)
                 for position in sorted(positions)
             ]
             result[kwarg_name] = [tuple(row) for row in zip(*columns)]
@@ -224,15 +234,19 @@ def resolve_params(
             # parameter not provided — skip (function will use its default)
             continue
 
-        result[kwarg_name] = _per_row_values(data, values, config)
+        result[kwarg_name] = _per_row_values(data, values, config, columns_alias)
 
     return result
 
 
-def _per_row_values(data: pd.DataFrame, values: list[ValueBinding], config=None) -> list:
+def _per_row_values(
+    data: pd.DataFrame, values: list[ValueBinding], config=None, columns_alias: str = "",
+) -> list:
     """
     The value of a parameter bound by *values* for each row of *data*: the
     value of its single value binding, or the list of the values of them all.
+    The result of a nested execution is in the column named by its id, which
+    has no columns_alias.
     """
     # Filter out EXECUTION bindings — those were already evaluated
     # recursively before this call and the result lives in data columns.
@@ -242,9 +256,9 @@ def _per_row_values(data: pd.DataFrame, values: list[ValueBinding], config=None)
     if exec_vbs:
         # Execution result is already a column in data
         per_row = [list(data[vb.map_value]) for vb in exec_vbs]
-        per_row += [_resolve_value_binding(data, vb, config) for vb in non_exec]
+        per_row += [_resolve_value_binding(data, vb, config, columns_alias) for vb in non_exec]
     else:
-        per_row = [_resolve_value_binding(data, vb, config) for vb in non_exec]
+        per_row = [_resolve_value_binding(data, vb, config, columns_alias) for vb in non_exec]
 
     if len(per_row) == 1:
         return per_row[0]

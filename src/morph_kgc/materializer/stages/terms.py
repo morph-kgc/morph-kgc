@@ -78,7 +78,19 @@ def record_blank_nodes(records: pd.Series, key: str) -> pd.Series:
     return "_:_r" + key + "-" + records.astype(str)
 
 
+# The N-Triples ECHAR escapes of the control characters that the
+# literal_escaping_chars option may name, besides line feed and carriage return.
+_ECHAR_ESCAPES = {"\t": "\\t", "\b": "\\b", "\f": "\\f"}
+
+
 def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
+    """
+    The values of a literal escaped for N-Quads: the escapes every quoted
+    string needs, then those of the literal_escaping_chars option (#321), a
+    control character with an N-Triples escape (tab, backspace, form feed)
+    written as that escape and any other character preceded by an escaped
+    backslash.
+    """
     if datatype == XSD_BOOLEAN:
         series = series.str.lower()
     elif datatype == XSD_DATETIME:
@@ -94,14 +106,26 @@ def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
     )
     for char in config.literal_escaping_chars:
         if char not in ('"', "\n", "\\", "\r"):
-            esc = f"\\{char}" if char in ("\n", "\r", "\t", "\b", "\f") else f"\\\\{char}"
+            esc = _ECHAR_ESCAPES.get(char, f"\\\\{char}")
             series = series.str.replace(char, esc, regex=False)
     return series
 
 
-def _escape_literal_text(text: str, config) -> str:
-    """The constant part of a literal escaped as `_escape_literal` escapes values."""
-    return _escape_literal(pd.Series([text], dtype=object), "", config).iloc[0]
+def _escape_literal_text(text: str) -> str:
+    """
+    The constant part of a literal (an rml:constant, the fixed text of a
+    template) with the escapes every N-Quads quoted string needs: backslash,
+    line feed, carriage return and double quote. The literal_escaping_chars
+    option applies to data values only, as in 2.11.0, so that the text of the
+    mapping keeps its value.
+    """
+    return (
+        text
+        .replace("\\", "\\\\")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace('"', '\\"')
+    )
 
 
 # ── Core term materialisation ─────────────────────────────────────────────────
@@ -130,7 +154,7 @@ def _apply_template(
         if not is_reference:
             # the constant parts of a literal are escaped like its values, or a
             # '"' or '\\' in a constant gives an invalid N-Quads line
-            data[position] = data[position] + (_escape_literal_text(text, config) if literal else text)
+            data[position] = data[position] + (_escape_literal_text(text) if literal else text)
             continue
         data["_ref"] = data[columns_alias + text]
 
@@ -192,9 +216,12 @@ def _apply_fnml(
     position: str,
     termtype: str = RML_LITERAL,
     datatype: str = "",
+    columns_alias: str = "",
 ) -> pd.DataFrame:
     """
     Write serialised RDF term into data[position] for FNML execution maps.
+    The references of the execution are read from the columns prefixed by
+    *columns_alias*, as those of a template (the joined parent columns).
 
     With no term type, as for a language map, the value is written bare, the
     way _apply_template writes a reference- or template-valued one.
@@ -203,7 +230,7 @@ def _apply_fnml(
     if execution is None:
         raise KeyError(f'Function execution {fnml_execution!r} not found in the mapping.')
 
-    data = execute_fnml(data, execution, config)
+    data = execute_fnml(data, execution, config, columns_alias=columns_alias)
     data[fnml_execution] = data[fnml_execution].astype(str)
 
     t = termtype.strip()
@@ -249,7 +276,7 @@ def _write_term(
     elif tm.map_type == RML_EXECUTION:
         return _apply_fnml(
             data, tm.map_value, rml_mapping, config, position,
-            termtype=termtype, datatype=datatype,
+            termtype=termtype, datatype=datatype, columns_alias=columns_alias,
         )
     elif tm.map_type == MORPH_RECORD_BLANK_NODE:
         data[position] = record_blank_nodes(data[columns_alias + RECORD_INDEX_COLUMN], tm.map_value)

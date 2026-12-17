@@ -1,0 +1,17 @@
+prefixes:
+  ex: http://example.org/
+  grel: http://users.ugent.be/~bjdmeest/function/grel.ttl#
+mappings:
+  person:
+    sources: person.csv~csv
+    subjects: ex:person/$(id)
+    predicateobjects:
+      - predicates: ex:worksFor
+        objects: {mapping: project, condition: [$(projectID), $(ID)]}
+  # a condition on a mapping that is the parent of a join
+  project:
+    sources: project.csv~csv
+    subjects: ex:project/$(ID)
+    condition: {function: grel:string_startsWith, parameters: [[grel:valueParameter, $(org)], [grel:string_sub, ac]]}
+    predicateobjects:
+      - [ex:kind, $(kind)]

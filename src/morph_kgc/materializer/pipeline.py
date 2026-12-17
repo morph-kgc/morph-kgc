@@ -41,7 +41,9 @@ from ..mapping.model import RMLMapping, RMLRule
 from ..utils import prepare_output_files
 from .executor import Executor, make_executor
 from .stages.load import load_data
-from .stages.references import collect_references, collect_parent_references_in_join_conditions
+from .stages.references import (
+    collect_references, collect_parent_references_in_join_conditions, null_tolerant_references,
+)
 from .stages.terms import materialize_terms
 from .stages.join import merge_data
 from .stages.assemble import assemble_triples
@@ -161,11 +163,11 @@ def _join_triple_term_chain(
             parent_alias = "parent_" if joins == 1 else f"parent{joins}_"
 
             parent_refs = collect_references(base_rule, rml_mapping)
-            parent_refs.update(
-                collect_parent_references_in_join_conditions(term_map.join_conditions)
-            )
+            join_refs = collect_parent_references_in_join_conditions(term_map.join_conditions)
+            parent_refs.update(join_refs)
             parent_data = load_data(
                 config, base_rule, parent_refs, python_source, rml_mapping,
+                null_tolerant=null_tolerant_references(base_rule, rml_mapping) - join_refs,
             )
             data = merge_data(
                 data, parent_data, term_map.join_conditions,
@@ -190,7 +192,10 @@ def _materialize(
     references = collect_references(rule, rml_mapping)
 
     if references:
-        data = load_data(config, rule, references, python_source, rml_mapping)
+        data = load_data(
+            config, rule, references, python_source, rml_mapping,
+            null_tolerant=null_tolerant_references(rule, rml_mapping),
+        )
         if data.empty:
             return set()
     else:
@@ -217,8 +222,12 @@ def _materialize(
         # a referencing object map derives its term from the parent's subject alone
         parent_rule = rml_mapping.get_rule(om.map_value)
         parent_refs = collect_references(parent_rule, rml_mapping, only_subject_map=True)
-        parent_refs.update(collect_parent_references_in_join_conditions(om.join_conditions))
-        parent_data = load_data(config, parent_rule, parent_refs, python_source, rml_mapping)
+        join_refs = collect_parent_references_in_join_conditions(om.join_conditions)
+        parent_refs.update(join_refs)
+        parent_data = load_data(
+            config, parent_rule, parent_refs, python_source, rml_mapping,
+            null_tolerant=null_tolerant_references(parent_rule, rml_mapping, only_subject_map=True) - join_refs,
+        )
         data = merge_data(data, parent_data, om.join_conditions)
         data = materialize_terms(data, rule, rml_mapping, config, columns_alias="parent_")
 

@@ -22,9 +22,11 @@ Values reach a function as strings, the way the engine reads every value:
   two numeric literals or of two simple literals, the cases values that carry no
   datatype can be told apart in.
 - ``isNull`` is true for a missing value and for the empty string. A row whose
-  referenced value is one of the configured ``na_values`` is dropped before any
-  function runs, so the empty string reaches it only when ``na_values`` does
-  not list it.
+  referenced value is missing (or one of the ``na_values`` or ``rml:null``
+  values) is dropped before any function runs, but for a reference that only
+  ``isNull`` and ``isNotNull`` read, as the reference of their input value map
+  (see materializer/stages/references.null_tolerant_references): its missing
+  values reach them as None.
 - ``IF`` takes its condition as an xsd:boolean: true for "true" and "1" (and
   for the result of the boolean functions), false for anything else.
 

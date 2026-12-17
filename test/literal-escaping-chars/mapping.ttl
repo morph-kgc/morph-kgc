@@ -1,0 +1,15 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# The literal_escaping_chars option escapes the data values of literals only:
+# the constant text of the mapping keeps its value. A tab, backspace or form
+# feed it lists is written as its N-Triples escape.
+<#TM> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/literal-escaping-chars/data.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://example.com/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:constant ;
+      rml:objectMap [ rml:constant "it's\ta" ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:template ;
+      rml:objectMap [ rml:template "it's\t{name}" ; rml:termType rml:Literal ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:reference ;
+      rml:objectMap [ rml:reference "name" ] ] .

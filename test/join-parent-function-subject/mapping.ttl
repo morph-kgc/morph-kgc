@@ -1,0 +1,34 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.org/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+
+# The subject map of the parent of a referencing object map with a join
+# condition is a function: its references are read from the parent's records,
+# not from the child's columns with the same name (flag, org).
+<#Person> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/join-parent-function-subject/person.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://example.org/person/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:worksFor ;
+      rml:objectMap [ rml:parentTriplesMap <#Project> ;
+          rml:joinCondition [ rml:child "projectID" ; rml:parent "ID" ] ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:org ;
+      rml:objectMap [ rml:parentTriplesMap <#Org> ;
+          rml:joinCondition [ rml:child "projectID" ; rml:parent "ID" ] ] ] .
+
+# only the projects whose flag is true have a subject (a YARRRML condition)
+<#Project> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/join-parent-function-subject/project.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:termType rml:IRI ; rml:functionExecution [
+      rml:function grel:controls_if ;
+      rml:input [ rml:parameter grel:bool_b ; rml:inputValueMap [ rml:reference "flag" ] ] ,
+                [ rml:parameter grel:any_true ;
+                  rml:inputValueMap [ rml:template "http://example.org/project/{ID}" ; rml:termType rml:IRI ] ] ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:kind ; rml:objectMap [ rml:reference "kind" ] ] .
+
+<#Org> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/join-parent-function-subject/project.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:termType rml:IRI ; rml:functionExecution [
+      rml:function grel:toUpperCase ;
+      rml:input [ rml:parameter grel:valueParameter ;
+                  rml:inputValueMap [ rml:template "http://example.org/org/{org}" ] ] ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "org" ] ] .
