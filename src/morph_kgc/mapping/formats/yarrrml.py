@@ -182,6 +182,9 @@ def _is_iri(yarrrml_template):
 
 
 def _add_template(mapping_graph, term_map_bnode, yarrrml_template, constant_is_iri=False):
+    if isinstance(yarrrml_template, bool):
+        # the lexical form of an xsd:boolean, and not Python's True or False
+        yarrrml_template = 'true' if yarrrml_template else 'false'
     if not isinstance(yarrrml_template, str):
         # YAML gives numbers and booleans their Python type, but a term map value is always a string
         yarrrml_template = str(yarrrml_template)
@@ -270,6 +273,9 @@ def _normalize_yarrrml_key_names(document):
     result = {}
     for key, item in _normalize_keys(document, _ROOT_KEY_ALIASES).items():
         if key == 'mappings':
+            if item is None:
+                # an empty `mappings` key is a document without mappings (see load_yarrrml)
+                item = {}
             if not isinstance(item, dict):
                 raise ValueError('YARRRML mappings must be a YAML mapping.')
             result[key] = {name: _normalize_structure_key_names(mapping) for name, mapping in item.items()}
@@ -751,6 +757,10 @@ def _normalize_yarrrml_mapping(mappings, prefixes):
                         mapping_value['predicateobjects']['objects'] = {'value': value, 'type': termtype}
                     else:
                         mapping_value['predicateobjects']['objects'] = {'value': mapping_value['predicateobjects']['objects']}
+                elif isinstance(mapping_value['predicateobjects']['objects'], bool):
+                    # a YAML boolean is an xsd:boolean literal, as on the YARRRML 2 translator
+                    mapping_value['predicateobjects']['objects'] = {
+                        'value': mapping_value['predicateobjects']['objects'], 'datatype': XSD_BOOLEAN}
 
             # type, datatype, language defined in the predicateobject level (example 68 YARRRML spec)
             for property in ['type', 'datatype', 'language']:
@@ -1039,6 +1049,10 @@ _IRI_TERM_TYPES = (RML_IRI, RML_URI, RML_UNSAFE_IRI, RML_UNSAFE_URI)
 # (.parquet, .xlsx, .tsv...) gets none, and Morph-KGC detects its type from the extension
 _FILE_FORMULATIONS = {'.csv': 'csv', '.json': 'jsonpath', '.xml': 'xpath'}
 _DATABASE_FORMULATIONS = ('sql2008', 'sql2008query', 'sql2008table')
+# the values of `type` of a YARRRML source: the files (remotefile is an extension of YARRRML 2) and
+# the databases with a JDBC driver in YARRRML 2
+_FILE_SOURCE_TYPES = ('localfile', 'remotefile')
+_DATABASE_SOURCE_TYPES = ('mysql', 'postgresql', 'mssql', 'oracle', 'db2')
 _ENCODINGS = {'utf-8': RML_UTF8, 'utf-16': RML_UTF16}
 _COMPRESSIONS = {
     'none': RML_COMPRESSION_NONE, 'gzip': RML_COMPRESSION_GZIP, 'zip': RML_COMPRESSION_ZIP,
@@ -1186,11 +1200,22 @@ def _is_remote(access):
     return isinstance(access, str) and re.match(r'^https?://', access, re.IGNORECASE) is not None
 
 
+def _source_type(source):
+    return None if source.get('type') is None else str(source['type']).lower()
+
+
+def _is_real_database(source):
+    # a database that Morph-KGC connects to with the db_url of the configuration, and not a DuckDB
+    # query over files
+    return ('credentials' in source or _source_type(source) in _DATABASE_SOURCE_TYPES
+            or str(source.get('access', '')).lower().startswith('jdbc:'))
+
+
 def _is_database_source(source):
-    return ('query' in source or 'table' in source or 'credentials' in source
-            or str(source.get('referenceFormulation', '')).lower() in _DATABASE_FORMULATIONS
-            or str(source.get('type', 'localfile')).lower() != 'localfile'
-            or str(source.get('access', '')).startswith('jdbc:'))
+    # a remotefile or localfile type is a file, whatever its access; an unknown type is ignored
+    # (see _source_descriptions), only a database type makes the source a database
+    return ('query' in source or 'table' in source or _is_real_database(source)
+            or str(source.get('referenceFormulation', '')).lower() in _DATABASE_FORMULATIONS)
 
 
 def _file_formulation(access):
@@ -1231,6 +1256,10 @@ def _source_descriptions(value, label, *, named=False):
             raise ValueError(f'Found the undefined source `{value}` in the YARRRML source {label}.')
     if not isinstance(value, dict):
         raise ValueError(f'The YARRRML source {label} must be a YAML mapping or a source shortcut.')
+    source_type = _source_type(value)
+    if source_type is not None and source_type not in _FILE_SOURCE_TYPES + _DATABASE_SOURCE_TYPES:
+        LOGGER.warning(f'Found the unknown type `{value["type"]}` in the YARRRML source {label}, which is '
+                       f'ignored. Known types are: {", ".join(_FILE_SOURCE_TYPES + _DATABASE_SOURCE_TYPES)}.')
     if _is_database_source(value):
         return [dict(value)]
 
@@ -1294,7 +1323,9 @@ def _write_database_source(graph, node, source, label):
             query = iterator
         iterator = None
 
-    if 'access' in source:
+    if 'access' in source and (query is None or _is_real_database(source)):
+        # a query over files (DuckDB, without a database) gives the data on its own: the file of its
+        # access is not a source too, or its rows would be generated next to those of the query
         graph.add((node, _iri(RML_SOURCE), rdflib.Literal(str(source['access']))))
     if query is not None:
         graph.add((node, _iri(RML_QUERY), rdflib.Literal(str(query))))
@@ -1318,9 +1349,10 @@ def _write_source(graph, node, source, mapping_dir, label):
     if _is_remote(access):
         # a remote file is read from its URL, as Morph-KGC 2.11.0 did
         graph.add((node, _iri(RML_SOURCE), rdflib.Literal(access)))
-        if options:
-            LOGGER.warning(f'The encoding, compression and nullValues of the remote YARRRML source {label} '
-                           f'cannot be written in RML for a URL, and are ignored.')
+        # a URL has no source description to hold the encoding, compression and missing values, so
+        # they are written on the logical source, where Morph-KGC reads them as well
+        for option_predicate, option_value in options:
+            graph.add((node, option_predicate, option_value))
     elif (mapping_dir is None and delimiter is not None and str(delimiter) != ','
           and source.get('referenceFormulation') == 'csv'):
         # another delimiter makes the source a CSVW table, which has no root. Morph-KGC detects the
@@ -1379,12 +1411,12 @@ def _write_source(graph, node, source, mapping_dir, label):
 
 # ── Terms ────────────────────────────────────────────────────────────────────
 
-def _term_description(value):
+def _term_description(value, label='YARRRML mapping'):
     if isinstance(value, dict):
         return value.copy()
     if isinstance(value, list):
         if len(value) != 2 or not isinstance(value[1], str):
-            raise ValueError(f'The YARRRML object shortcut `{value}` takes a value and a datatype or language.')
+            raise ValueError(f'The object shortcut `{value}` of {label} takes a value and a datatype or language.')
         expression, annotation = value
         if annotation.endswith('~lang'):
             return {'value': expression, 'language': annotation[:-5]}
@@ -1411,7 +1443,8 @@ def _po_description(value, mapping_name):
                          f'an object and an optional datatype or language.')
     predicates, objects, *annotation = value
     if annotation:
-        objects = [_term_description([item, annotation[0]]) for item in _as_list(objects)]
+        objects = [_term_description([item, annotation[0]], f'the YARRRML mapping `{mapping_name}`')
+                   for item in _as_list(objects)]
     return {'predicates': predicates, 'objects': objects}
 
 
@@ -1419,7 +1452,7 @@ def _rdf_type_predicate(predicate):
     return _term_description(predicate).get('value') in ('a', RDF_TYPE)
 
 
-def _expression_type(term, position, rdf_type=False):
+def _expression_type(term, position, rdf_type=False, label='YARRRML mapping'):
     """
     The term type of a term map. An object without a type keeps the default of Morph-KGC 2.11.0
     (maintainer decision for PR #419): a template or a constant IRI (an expanded prefix or a written
@@ -1428,8 +1461,10 @@ def _expression_type(term, position, rdf_type=False):
     """
     if 'type' in term:
         term_type = _TERM_TYPES.get(str(term['type']).lower())
-        if term_type is None or term_type == RML_LITERAL and position not in ('objects', 'input', 'language'):
-            raise ValueError(f"Found an invalid termtype `{term['type']}` in YARRRML mapping.")
+        if (term_type is None or term_type == RML_LITERAL and position not in ('objects', 'input', 'language')
+                or term_type == RML_BLANK_NODE and position == 'predicates'):
+            raise ValueError(f"Found the invalid termtype `{term['type']}` for the {_POSITION_NAMES[position]} "
+                             f"of {label}.")
         return term_type
     value = term.get('value')
     if position == 'objects':
@@ -1452,6 +1487,24 @@ def _expression_type(term, position, rdf_type=False):
     return RML_IRI
 
 
+# the name of a position of a term map, for the messages of errors
+_POSITION_NAMES = {
+    'subjects': 'subject', 'predicates': 'predicate', 'objects': 'object', 'graphs': 'graph',
+    'input': 'value of a function parameter', 'language': 'language', 'datatype': 'datatype',
+}
+
+
+def _resolve_iri(constant, base):
+    """
+    A constant IRI of the returned RML rules, resolved against the base IRI as Morph-KGC resolves a
+    generated IRI (by concatenation, see utils.resolve_relative_iris): a relative IRI is not an RDF
+    term, and serialized it would be resolved against the location of the RML file instead.
+    """
+    if base and not re.match(r'^[A-Za-z][A-Za-z0-9+.-]*:', constant):
+        return base + constant
+    return constant
+
+
 def _default_term_type(position, *, value=None, function=False, annotated=False):
     """The term type RML gives a term map without rml:termType, which then needs none."""
     if position == 'objects':
@@ -1463,10 +1516,11 @@ def _default_term_type(position, *, value=None, function=False, annotated=False)
     return RML_IRI
 
 
-def _write_expression(graph, node, value, term_type, default_term_type, *, predicate=False, annotation=None):
+def _write_expression(graph, node, value, term_type, default_term_type, *, predicate=False, annotation=None,
+                      position='objects', label='YARRRML mapping', base=None):
     if value is None:
         if term_type != RML_BLANK_NODE:
-            raise ValueError('A YARRRML expression requires a value.')
+            raise ValueError(f'The {_POSITION_NAMES.get(position, position)} of {label} requires a value.')
         graph.add((node, _iri(RML_TERM_TYPE), _iri(term_type)))
         return
     if _is_expression_string(value):
@@ -1489,7 +1543,8 @@ def _write_expression(graph, node, value, term_type, default_term_type, *, predi
         value = _unescape_constant(value)
 
     if term_type == RML_BLANK_NODE:
-        raise ValueError(f'A blank node cannot have the constant value `{value}` in YARRRML.')
+        raise ValueError(f'The {_POSITION_NAMES.get(position, position)} of {label} is a blank node, and a '
+                         f'blank node cannot have the constant value `{value}`.')
     if term_type == RML_LITERAL:
         if isinstance(value, bool):
             lexical_form, datatype = ('true' if value else 'false'), _iri(XSD_BOOLEAN)
@@ -1504,7 +1559,7 @@ def _write_expression(graph, node, value, term_type, default_term_type, *, predi
         else:
             constant = rdflib.Literal(lexical_form, datatype=datatype, normalize=False)
     else:
-        constant = _iri(RDF_TYPE if predicate and value == 'a' else str(value))
+        constant = _iri(RDF_TYPE if predicate and value == 'a' else _resolve_iri(str(value), base))
     graph.add((node, _iri(RML_CONSTANT), constant))
 
 
@@ -1583,7 +1638,7 @@ def _join_pairs(condition, label):
     return pairs
 
 
-def _conditioned_term(term, conditions, term_type):
+def _conditioned_term(term, conditions, term_type, label='YARRRML mapping', position='objects'):
     """
     Wraps the value of a term map in a grel:controls_if function for each condition, so that the term
     is only generated when every condition holds. Nesting the conditions gives their conjunction.
@@ -1593,7 +1648,8 @@ def _conditioned_term(term, conditions, term_type):
         any_true = {'parameter': GREL_ANY_TRUE, 'value': conditioned_value}
     else:
         if term.get('value') is None:
-            raise ValueError('A condition needs a term with a value, a blank node without a value cannot have one.')
+            raise ValueError(f'The condition of the {_POSITION_NAMES.get(position, position)} of {label} needs a '
+                             f'term with a value, a blank node without a value cannot have one.')
         any_true = {'parameter': GREL_ANY_TRUE, 'value': term['value']}
         if term_type in _IRI_TERM_TYPES:
             # the value map of the input generates the IRI, percent-encoding a template and resolving
@@ -1615,7 +1671,7 @@ def _conditioned_term(term, conditions, term_type):
     return conditioned
 
 
-def _write_function(graph, node, term, prefixes, label):
+def _write_function(graph, node, term, prefixes, label, base=None):
     term = deepcopy(term)
     function = term['function']
     if isinstance(function, list):
@@ -1633,7 +1689,7 @@ def _write_function(graph, node, term, prefixes, label):
     graph.add((execution, _iri(RML_FUNCTION_MAP), function_map))
     graph.add((function_map, _iri(RML_CONSTANT), _iri(function_iri)))
     if function_return is not None:
-        return_value = _term_description(function_return).get('value')
+        return_value = _term_description(function_return, label).get('value')
         return_map = rdflib.BNode()
         graph.add((node, _iri(RML_RETURN_MAP), return_map))
         graph.add((return_map, _iri(RML_CONSTANT), _iri(_rml_fn_iri(return_value))))
@@ -1646,16 +1702,22 @@ def _write_function(graph, node, term, prefixes, label):
         parameter_map = rdflib.BNode()
         graph.add((input_node, _iri(RML_PARAMETER_MAP), parameter_map))
         graph.add((parameter_map, _iri(RML_CONSTANT), _iri(_parameter_iri(parameter['parameter'], function_iri))))
-        value = _term_description(parameter.get('value'))
+        value = _term_description(parameter.get('value'), label)
         if parameter.get('type'):
             value['type'] = parameter['type']
-        _write_term(graph, input_node, _iri(RML_VALUE_MAP), value, 'input', prefixes, label=label)
+        _write_term(graph, input_node, _iri(RML_VALUE_MAP), value, 'input', prefixes, label=label, base=base)
 
 
-def _write_term(graph, holder, property_, term, position, prefixes, rdf_type=False, *, label='YARRRML mapping'):
+def _write_term(graph, holder, property_, term, position, prefixes, rdf_type=False, *, label='YARRRML mapping',
+                base=None):
+    """
+    Writes a term map. `base` is the base IRI of the triples map, which its relative constant IRIs are
+    resolved against: the returned RML rules (as_rml) need it, and Morph-KGC does not resolve the
+    constant IRIs of every position (graphs) when it executes the rules.
+    """
     node = rdflib.BNode()
     graph.add((holder, property_, node))
-    term_type = _expression_type(term, position, rdf_type)
+    term_type = _expression_type(term, position, rdf_type, label)
     language, datatype = term.get('language'), term.get('datatype')
     annotation = 'language' if language is not None else 'datatype' if datatype is not None else None
     constant_annotation = None
@@ -1663,10 +1725,10 @@ def _write_term(graph, holder, property_, term, position, prefixes, rdf_type=Fal
         constant_annotation = (rdflib.Literal(_unescape_constant(language)) if annotation == 'language'
                                else _iri(_unescape_constant(datatype)))
     if term.get('condition') is not None:
-        term = _conditioned_term(term, _value_conditions(term['condition'], label), term_type)
+        term = _conditioned_term(term, _value_conditions(term['condition'], label), term_type, label, position)
 
     if 'function' in term:
-        _write_function(graph, node, term, prefixes, label)
+        _write_function(graph, node, term, prefixes, label, base)
         if term_type != _default_term_type(position, function=True, annotated=annotation is not None):
             graph.add((node, _iri(RML_TERM_TYPE), _iri(term_type)))
     else:
@@ -1675,7 +1737,8 @@ def _write_term(graph, holder, property_, term, position, prefixes, rdf_type=Fal
             value = RML_DEFAULT_GRAPH
         default_term_type = _default_term_type(position, value=value, annotated=annotation is not None)
         _write_expression(graph, node, value, term_type, default_term_type,
-                          predicate=position == 'predicates', annotation=constant_annotation)
+                          predicate=position == 'predicates', annotation=constant_annotation,
+                          position=position, label=label, base=base)
         if constant_annotation is not None and graph.value(node, _iri(RML_CONSTANT)) is not None:
             # the datatype or language is part of the constant literal
             return node
@@ -1686,20 +1749,25 @@ def _write_term(graph, holder, property_, term, position, prefixes, rdf_type=Fal
             graph.add((node, _iri(shortcut), constant_annotation))
         else:
             annotation_map = RML_LANGUAGE_MAP if annotation == 'language' else RML_DATATYPE_MAP
-            _write_term(graph, node, _iri(annotation_map), _term_description(term[annotation]), annotation,
-                        prefixes, label=label)
+            _write_term(graph, node, _iri(annotation_map), _term_description(term[annotation], label), annotation,
+                        prefixes, label=label, base=base)
     return node
 
 
 # ── Rules ────────────────────────────────────────────────────────────────────
+
+# a WebID, the production ABSOLUTE_IRI of the syntax of YARRRML 2: a scheme followed by `://`. Any
+# other string (`Dr:Who`, `mailto:x@y.org`) is the short form `name <email> (website)`
+_WEB_ID = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*://[^()<>",=\\\s]*')
+
 
 def _write_authors(graph, dataset, authors, triples_maps):
     graph.add((dataset, _iri(RDF_TYPE), _iri(VOID_DATASET)))
     for triples_map in triples_maps:
         graph.add((dataset, _iri(VOID_EXAMPLE_RESOURCE), triples_map))
     for author in _as_list(authors):
-        if _absolute_iri(author):
-            node = _iri(author)
+        if isinstance(author, str) and _WEB_ID.fullmatch(author.strip()):
+            node = _iri(author.strip())
         else:
             if isinstance(author, str):
                 parsed = re.fullmatch(r'(?P<name>[^<()]*?)(?:\s*<(?P<email>[^>]+)>)?'
@@ -1729,6 +1797,12 @@ def _translate_rules(document, prefixes, mapping_dir):
     """
     Translates a YARRRML 2 document into RML. `mapping_dir` is the folder of the YARRRML file when the
     rules are executed by Morph-KGC, and None when the RML rules are returned (as_rml).
+
+    The constant IRIs that are relative (a prefix with a relative namespace, `~iri` on a name, an
+    rdf:type object such as `Thing`) are written resolved against the base of their mapping or of the
+    document, so that the returned rules, serialized, give the triples that execution gives. Without
+    any base they stay relative, and a serialization of the returned rules resolves them against its
+    own location.
     """
     as_rml = mapping_dir is None
     graph = rdflib.Graph()
@@ -1774,10 +1848,7 @@ def _translate_rules(document, prefixes, mapping_dir):
             raise ValueError(f'The base of YARRRML mapping `{name}` must be an absolute IRI.')
         sources = []
         source_values = mapping.get('sources')
-        if (isinstance(source_values, list) and len(source_values) == 2
-                and all(isinstance(value, str) for value in source_values)
-                and source_values[0].lower().endswith(('~jsonpath', '~xpath'))
-                and source_values[1] not in named_sources and '~' not in source_values[1]):
+        if _is_iterator_shortcut(source_values, named_sources):
             # the shortcut [access~jsonpath, iterator] of one source
             source_values = [source_values]
         for source in _as_list(source_values):
@@ -1790,7 +1861,8 @@ def _translate_rules(document, prefixes, mapping_dir):
                     sources.append(node)
 
         mapping_conditions[name] = _condition_items(mapping.get('condition'))
-        subjects = [_term_description(subject) for subject in (_as_list(mapping.get('subjects')) or [None])]
+        subjects = [_term_description(subject, f'the YARRRML mapping `{name}`')
+                    for subject in (_as_list(mapping.get('subjects')) or [None])]
         graphs = _as_list(mapping['graphs']) or [None] if 'graphs' in mapping else []
         rules[name] = []
         for source in sources or [None]:
@@ -1818,25 +1890,28 @@ def _translate_rules(document, prefixes, mapping_dir):
             graph.add((iri, _iri(RML_LOGICAL_SOURCE), source))
         if base:
             graph.add((iri, _iri(RML_BASE_IRI), _iri(base)))
-        subject_map = _write_term(graph, iri, _iri(RML_SUBJECT_MAP), subject, 'subjects', prefixes, label=label)
+        subject_map = _write_term(graph, iri, _iri(RML_SUBJECT_MAP), subject, 'subjects', prefixes, label=label,
+                                  base=base)
         for value in graphs:
-            _write_term(graph, subject_map, _iri(RML_GRAPH_MAP), _term_description(value), 'graphs', prefixes,
-                        label=label)
+            _write_term(graph, subject_map, _iri(RML_GRAPH_MAP), _term_description(value, label), 'graphs',
+                        prefixes, label=label, base=base)
 
-    def add_pom(iri, predicates, graphs, conditions, label):
+    def add_pom(iri, predicates, graphs, conditions, label, base):
         pom = rdflib.BNode()
         graph.add((iri, _iri(RML_PREDICATE_OBJECT_MAP), pom))
         for value in predicates:
-            term = _term_description(value)
+            term = _term_description(value, label)
             if conditions:
                 # a condition of the predicate-object combination is a condition of every predicate map
                 term['condition'] = _condition_items(term.get('condition')) + conditions
-            _write_term(graph, pom, _iri(RML_PREDICATE_MAP), term, 'predicates', prefixes, label=label)
+            _write_term(graph, pom, _iri(RML_PREDICATE_MAP), term, 'predicates', prefixes, label=label,
+                        base=base)
         for value in graphs:
-            _write_term(graph, pom, _iri(RML_GRAPH_MAP), _term_description(value), 'graphs', prefixes, label=label)
+            _write_term(graph, pom, _iri(RML_GRAPH_MAP), _term_description(value, label), 'graphs', prefixes,
+                        label=label, base=base)
         return pom
 
-    def add_join(pom, parent, pairs):
+    def add_join(pom, parent, pairs, label):
         object_map = rdflib.BNode()
         graph.add((pom, _iri(RML_OBJECT_MAP), object_map))
         graph.add((object_map, _iri(RML_PARENT_TRIPLES_MAP), parent))
@@ -1851,14 +1926,15 @@ def _translate_rules(document, prefixes, mapping_dir):
                 else:
                     side = rdflib.BNode()
                     graph.add((join, _iri(expression_map), side))
-                    _write_expression(graph, side, value, RML_LITERAL, RML_LITERAL)
+                    _write_expression(graph, side, value, RML_LITERAL, RML_LITERAL,
+                                      position='expression of a join condition', label=label)
 
     def combination_graphs(po):
         return (_as_list(po['graphs']) or [None]) if 'graphs' in po else []
 
-    def object_terms(po):
+    def object_terms(po, label):
         for value in _as_list(po.get('objects')):
-            term = _term_description(value)
+            term = _term_description(value, label)
             for key in ('type', 'language', 'datatype'):
                 if key in po:
                     term[key] = po[key]
@@ -1868,6 +1944,12 @@ def _translate_rules(document, prefixes, mapping_dir):
         for parent_name in _as_list(term['mappings']):
             if parent_name not in rules:
                 raise ValueError(f'Found the undefined parent mapping `{parent_name}` in {label}.')
+            if any(parent['predicate_conditions'] for parent in rules[parent_name]):
+                # the condition of a mapping without subjects holds for its predicates, as a fresh
+                # blank node cannot carry it: a join would link to the blank nodes of every record
+                raise ValueError(f'The YARRRML mapping `{parent_name}` has a condition and no subjects, and is '
+                                 f'the parent of a join of {label}: the fresh blank node of each of its records '
+                                 f'cannot carry the condition into the join. Give `{parent_name}` subjects.')
             yield from rules[parent_name]
 
     for name, mapping_rules in rules.items():
@@ -1876,7 +1958,7 @@ def _translate_rules(document, prefixes, mapping_dir):
             add_subject(rule['iri'], rule['source'], rule['subject'], rule['base'], rule['graphs'], label)
             for po in combinations[name]:
                 predicates = _as_list(po.get('predicates'))
-                objects = list(object_terms(po))
+                objects = list(object_terms(po, label))
                 if not predicates or not objects:
                     if not predicates and not objects:
                         continue
@@ -1885,21 +1967,28 @@ def _translate_rules(document, prefixes, mapping_dir):
                 # therefore require two combinations for the same object expressions.
                 groups = [predicates]
                 if any(_rdf_type_predicate(p) for p in predicates) and not all(_rdf_type_predicate(p) for p in predicates):
-                    if any(_expression_type(o, 'objects') != _expression_type(o, 'objects', True)
+                    if any(_expression_type(o, 'objects', False, label) != _expression_type(o, 'objects', True, label)
                            for o in objects if 'mappings' not in o):
                         groups = [[p for p in predicates if _rdf_type_predicate(p) == is_type]
                                   for is_type in (True, False)]
                 conditions = _condition_items(po.get('condition')) + rule['predicate_conditions']
                 for group in groups:
-                    pom = add_pom(rule['iri'], group, combination_graphs(po), conditions, label)
+                    terms = [term for term in objects if 'mappings' not in term]
+                    if terms:
+                        pom = add_pom(rule['iri'], group, combination_graphs(po), conditions, label, rule['base'])
+                        for term in terms:
+                            _write_term(graph, pom, _iri(RML_OBJECT_MAP), term, 'objects', prefixes,
+                                        all(_rdf_type_predicate(p) for p in group), label=label,
+                                        base=rule['base'])
                     for term in objects:
                         if 'mappings' in term:
+                            # every join is in a predicate-object map of its own, next to no other object
+                            # map, as Morph-KGC reads a referencing object map apart from the others
                             pairs = _join_pairs(term.get('condition'), label)
                             for parent in parents(term, label):
-                                add_join(pom, parent['iri'], pairs)
-                        else:
-                            _write_term(graph, pom, _iri(RML_OBJECT_MAP), term, 'objects', prefixes,
-                                        all(_rdf_type_predicate(p) for p in group), label=label)
+                                pom = add_pom(rule['iri'], group, combination_graphs(po), conditions, label,
+                                              rule['base'])
+                                add_join(pom, parent['iri'], pairs, label)
 
         inverse_index = 0
         for po in combinations[name]:
@@ -1907,7 +1996,14 @@ def _translate_rules(document, prefixes, mapping_dir):
             if not inverses:
                 continue
             graphs = combination_graphs(po)
-            for term in object_terms(po):
+            for value in mapping_rules[0]['graphs'] + graphs:
+                description = _term_description(value, label)
+                if (_expression_type(description, 'graphs', False, label) == RML_BLANK_NODE
+                        and description.get('value') is None and 'function' not in description):
+                    # s p o and o ip s must be in the same graphs, a fresh blank node is a graph of its own
+                    raise ValueError(f'An inverse predicate of {label} requires its graphs to have a value, a '
+                                     f'blank-node graph without a value differs for the inverse triples.')
+            for term in object_terms(po, label):
                 joined = 'mappings' in term
                 if joined:
                     if mapping_conditions[name] or po.get('condition') is not None:
@@ -1917,7 +2013,7 @@ def _translate_rules(document, prefixes, mapping_dir):
                                          f'which cannot hold for the inverse triples that come from the records '
                                          f'of the other mapping.')
                     for value in inverses + mapping_rules[0]['graphs'] + graphs:
-                        description = _term_description(value)
+                        description = _term_description(value, label)
                         expression = description.get('value')
                         if (not _is_expression_string(expression) or _has_reference(expression)
                                 or 'function' in description
@@ -1929,7 +2025,7 @@ def _translate_rules(document, prefixes, mapping_dir):
                     inverse_conditions = []
                 else:
                     predicates = _as_list(po.get('predicates'))
-                    term_type = _expression_type(term, 'objects', all(_rdf_type_predicate(p) for p in predicates))
+                    term_type = _expression_type(term, 'objects', all(_rdf_type_predicate(p) for p in predicates), label)
                     if term_type == RML_LITERAL:
                         raise ValueError(f'An inverse predicate of {label} requires an IRI or blank-node object.')
                     if term_type == RML_BLANK_NODE and term.get('value') is None and 'function' not in term:
@@ -1943,19 +2039,20 @@ def _translate_rules(document, prefixes, mapping_dir):
                     local_name = f'{name}_inverse_{inverse_index}'
                     iri = rule_id(local_name if len(targets) == 1 else f'{local_name}_{index}')
                     add_subject(iri, source, subject, base, mapping_rules[0]['graphs'], label)
-                    pom = add_pom(iri, inverses, graphs, inverse_conditions, label)
+                    pom = add_pom(iri, inverses, graphs, inverse_conditions, label, base)
                     for rule in mapping_rules:
                         if joined:
-                            add_join(pom, rule['iri'], pairs)
+                            add_join(pom, rule['iri'], pairs, label)
                         elif source == rule['source']:
                             original_subject = rule['subject']
-                            if (_expression_type(original_subject, 'subjects') == RML_BLANK_NODE
+                            if (_expression_type(original_subject, 'subjects', False, label) == RML_BLANK_NODE
                                     and original_subject.get('value') is None and 'function' not in original_subject):
                                 raise ValueError(f'An inverse predicate of {label} requires a blank-node subject to '
                                                  f'have a value.')
                             object_ = dict(original_subject)
                             object_.setdefault('type', 'iri')
-                            _write_term(graph, pom, _iri(RML_OBJECT_MAP), object_, 'objects', prefixes, label=label)
+                            _write_term(graph, pom, _iri(RML_OBJECT_MAP), object_, 'objects', prefixes, label=label,
+                                        base=base)
                 inverse_index += 1
 
     if document.get('authors'):
@@ -1973,10 +2070,78 @@ def _legacy_source_lists(document):
                for source in _as_list(mapping.get('sources')))
 
 
+# the keys of a YARRRML 2 source that the translator of older documents cannot write, and would
+# silently drop; it ignores the others it does not know, as Morph-KGC 2.11.0 did
+_NON_LEGACY_SOURCE_KEYS = ('nullValues', 'encoding', 'compression', 'delimiter', 'root', 'namespaces')
+
+
+def _is_iterator_shortcut(source_values, named_sources):
+    # the shortcut [access~jsonpath, iterator] of one source, and not a list of two sources
+    return (isinstance(source_values, list) and len(source_values) == 2
+            and all(isinstance(value, str) for value in source_values)
+            and source_values[0].lower().endswith(('~jsonpath', '~xpath'))
+            and source_values[1] not in named_sources and '~' not in source_values[1])
+
+
+def _to_legacy_sources(document):
+    """
+    Writes the sources of a document that goes to the translator of older documents (a mapping uses the
+    nested source list [[path~formulation]]) in the forms that translator reads: a source shortcut of
+    YARRRML 2 (`path~formulation`, [path~formulation] or [path~jsonpath, iterator]) as a nested list, and
+    a YAML mapping as it is. A YAML mapping with a key that the older translator cannot write is
+    rejected, as the nested list cannot be mixed with it.
+    """
+    mappings = document.get('mappings') or {}
+    root_sources = document.get('sources') if isinstance(document.get('sources'), dict) else {}
+    legacy_mappings = ', '.join(f'`{name}`' for name, mapping in mappings.items() if isinstance(mapping, dict)
+                                and any(isinstance(source, list) and len(source) == 1
+                                        for source in _as_list(mapping.get('sources'))))
+
+    def legacy_dict(source, label):
+        non_legacy = [key for key in source if key in _NON_LEGACY_SOURCE_KEYS]
+        if isinstance(source.get('access'), list):
+            non_legacy.append('access with several paths')
+        if non_legacy:
+            raise ValueError(f'The YARRRML mappings {legacy_mappings} use the nested source list [[path~formulation]] '
+                             f'of older Morph-KGC documents, which cannot be mixed with the source {label}, which '
+                             f'uses {", ".join(f"`{key}`" for key in non_legacy)}. Write every source of the document '
+                             f'in the form of YARRRML 2 ([path~formulation] instead of [[path~formulation]]).')
+        return source
+
+    def legacy_item(item, label):
+        if isinstance(item, str):
+            # a named source, or the shortcut `path~formulation` of one
+            return item if item in root_sources else [item]
+        if isinstance(item, dict):
+            return legacy_dict(item, label)
+        return item
+
+    for name, source in root_sources.items():
+        if isinstance(source, str):
+            root_sources[name] = [source]
+        elif isinstance(source, dict):
+            legacy_dict(source, f'`{name}`')
+
+    for name, mapping in mappings.items():
+        if not isinstance(mapping, dict) or 'sources' not in mapping:
+            continue
+        label = f'of the mapping `{name}`'
+        source_values = mapping['sources']
+        if _is_iterator_shortcut(source_values, root_sources):
+            mapping['sources'] = [source_values]
+        elif isinstance(source_values, list):
+            mapping['sources'] = [legacy_item(item, label) for item in source_values]
+        else:
+            mapping['sources'] = [legacy_item(source_values, label)]
+    return document
+
+
 def load_yarrrml(yarrrml_file, *, as_rml=False):
     """
     Load a YARRRML mapping. With as_rml, the RML rules of YARRRML 2 are returned as they are, with
-    their RML-IO source descriptions; otherwise the rules that Morph-KGC executes.
+    their RML-IO source descriptions; otherwise the rules that Morph-KGC executes. A document without
+    mappings gives no rules, with a warning. The relative constant IRIs of the returned rules are
+    resolved against the base of their mapping or document, and stay relative without one.
     """
     yaml = YAML(typ='safe', pure=True)
     yaml.Constructor = _YarrrmlConstructor
@@ -1996,6 +2161,9 @@ def load_yarrrml(yarrrml_file, *, as_rml=False):
         document.pop('external')
 
     prefixes = document.pop('prefixes')
+    if not document.get('mappings'):
+        # YARRRML 2: a processor SHOULD warn about a document without mappings, which gives no rules
+        LOGGER.warning(f'The YARRRML document `{yarrrml_file}` has no mappings, it generates no RML rules.')
     legacy = not as_rml and _legacy_source_lists(document)
     # Source paths, identifiers, namespaces and metadata are not term
     # expressions. Expand prefixes only inside mapping term descriptions.
@@ -2005,6 +2173,7 @@ def load_yarrrml(yarrrml_file, *, as_rml=False):
                 if key in mapping:
                     mapping[key] = _expand_prefixes_in_yarrrml_templates(mapping[key], prefixes)
     if legacy:
+        document = _to_legacy_sources(document)
         return _translate_yarrrml_to_rml(_normalize_yarrrml_mapping(document, prefixes))
 
     if not as_rml:

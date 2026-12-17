@@ -1,0 +1,10 @@
+prefixes: {ex: http://example.com/, grel: http://users.ugent.be/~bjdmeest/function/grel.ttl#}
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:$(id)
+    po:
+      - p: ex:name
+        o:
+          function: grel:toUpperCase
+          parameters: [[grel:valueParam, null]]

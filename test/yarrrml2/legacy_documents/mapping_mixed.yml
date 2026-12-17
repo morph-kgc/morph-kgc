@@ -1,0 +1,33 @@
+# a document with the nested source list [[path~formulation]] of older Morph-KGC documents goes to
+# the older translator, which also reads the source shortcuts of YARRRML 2 of its other mappings
+prefixes:
+  ex: http://example.com/
+sources:
+  named_shortcut: test/yarrrml2/legacy_documents/people.csv~csv
+mappings:
+  nested:
+    sources: [[test/yarrrml2/legacy_documents/people.csv~csv]]
+    s: ex:nested/$(id)
+    po: [[ex:source, nested]]
+  list:
+    sources: [test/yarrrml2/legacy_documents/people.csv~csv]
+    s: ex:list/$(id)
+    po: [[ex:source, list]]
+  string:
+    sources: test/yarrrml2/legacy_documents/people.csv~csv
+    s: ex:string/$(id)
+    po: [[ex:source, string]]
+  dictionary:
+    sources:
+      access: test/yarrrml2/legacy_documents/people.csv
+      referenceFormulation: csv
+    s: ex:dictionary/$(id)
+    po: [[ex:source, dictionary]]
+  iterator:
+    sources: [test/yarrrml2/legacy_documents/people.json~jsonpath, "$.people[*]"]
+    s: ex:iterator/$(id)
+    po: [[ex:source, iterator]]
+  named:
+    sources: named_shortcut
+    s: ex:named/$(id)
+    po: [[ex:source, named]]

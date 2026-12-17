@@ -1,0 +1,7 @@
+# a mapping without a source is still rejected when its rules are executed
+prefixes:
+  ex: http://example.com/
+mappings:
+  dataset:
+    s: ex:persons
+    po: [[a, ex:Dataset]]
