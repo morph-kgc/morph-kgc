@@ -151,14 +151,16 @@ _RML_JOIN_CONDITION_PARSING_QUERY = """
     WHERE {
         ?term_map rml:joinCondition ?join_condition .
         # rml:child and rml:parent, or the expression maps rml:childMap and
-        # rml:parentMap of RML-Core (a reference, a template or a constant)
+        # rml:parentMap of RML-Core (a reference, a template, a constant or a
+        # function execution of RML-FNML)
         {
             ?join_condition rml:child ?child_value .
             BIND(rml:reference AS ?child_type)
         } UNION {
             ?join_condition rml:childMap ?_child_map .
             ?_child_map ?child_type ?child_value .
-            FILTER ( ?child_type IN ( rml:reference, rml:template, rml:constant ) ) .
+            FILTER ( ?child_type IN (
+                rml:reference, rml:template, rml:constant, rml:functionExecution ) ) .
         }
         {
             ?join_condition rml:parent ?parent_value .
@@ -166,7 +168,8 @@ _RML_JOIN_CONDITION_PARSING_QUERY = """
         } UNION {
             ?join_condition rml:parentMap ?_parent_map .
             ?_parent_map ?parent_type ?parent_value .
-            FILTER ( ?parent_type IN ( rml:reference, rml:template, rml:constant ) ) .
+            FILTER ( ?parent_type IN (
+                rml:reference, rml:template, rml:constant, rml:functionExecution ) ) .
         }
     }
 """
@@ -337,6 +340,31 @@ def _get_join_conditions_dict(join_query_results) -> dict:
             'parent_type':  str(jc.parent_type),
         }
     return jc_dict
+
+
+def _check_join_conditions(mapping_graph: rdflib.Graph, jc_dict: dict) -> None:
+    """
+    Raise ``ValueError`` for a join condition that the join condition query does
+    not read: one without a child or a parent, or whose expression map is of a
+    kind not supported. Dropping it would join every record of the child with
+    every record of the parent, or evaluate the parent's subject map on the
+    child's records.
+    """
+    read = {join_condition for conditions in jc_dict.values() for join_condition in conditions}
+    for term_map, join_condition in mapping_graph.subject_objects(rdflib.URIRef(RML_JOIN_CONDITION)):
+        if str(join_condition) in read:
+            continue
+        triples_maps = sorted(
+            str(triples_map)
+            for pom in mapping_graph.subjects(rdflib.URIRef(RML_OBJECT_MAP), term_map)
+            for triples_map in mapping_graph.subjects(rdflib.URIRef(RML_PREDICATE_OBJECT_MAP), pom)
+        ) or [str(term_map)]
+        raise ValueError(
+            f'A join condition of triples map(s) {", ".join(map(repr, triples_maps))} has no '
+            'supported child or parent: give it rml:child and rml:parent, or rml:childMap and '
+            'rml:parentMap with an rml:reference, rml:template, rml:constant or '
+            'rml:functionExecution.'
+        )
 
 
 def _build_join_conditions(join_dict_entry) -> list[JoinCondition]:
@@ -726,6 +754,7 @@ def _graph_to_rml_mapping(
     join_qr = mapping_graph.query(_RML_JOIN_CONDITION_PARSING_QUERY)
 
     jc_dict = _get_join_conditions_dict(join_qr)
+    _check_join_conditions(mapping_graph, jc_dict)
 
     # ── RML rules ─────────────────────────────────────────────────────────
     rules: list[RMLRule] = []
@@ -870,7 +899,8 @@ def _get_term_map_identity(term_map: Optional[TermMap]) -> Optional[tuple]:
         term_map.direction_map_type,
         term_map.direction_map_value,
         tuple(sorted(
-            (jc.child_value, jc.parent_value) for jc in term_map.join_conditions
+            (jc.child_type, jc.child_value, jc.parent_type, jc.parent_value)
+            for jc in term_map.join_conditions
         )),
     )
 
@@ -1167,6 +1197,10 @@ class MappingParser:
                     if r.triples_map_id == rule.object_.map_value
                 ]
                 if not parent_rules:
+                    continue
+                if len({_get_logical_source_identity(r.logical_source) for r in parent_rules}) > 1:
+                    # several sources (or iterators...) of the parent: the
+                    # referencing object map joins the records of all of them
                     continue
                 parent = parent_rules[0]
                 if rule.logical_source.value != parent.logical_source.value:
