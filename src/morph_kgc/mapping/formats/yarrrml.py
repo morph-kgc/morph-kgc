@@ -9,9 +9,13 @@ __email__ = "arenas.guerrero.julian@outlook.com"
 import rdflib
 
 from ruamel.yaml import YAML
+from ruamel.yaml.constructor import SafeConstructor
 from copy import deepcopy
 import json
+from pathlib import Path
 import re
+from urllib.parse import quote
+import warnings
 
 from ...constants import *
 
@@ -75,20 +79,25 @@ def _yarrrml_references(yarrrml_template):
     # the `)` that balances each `(`, and the first `)` from each position on
     closing, open_parentheses = {}, []
     next_closing = [-1] * (len(yarrrml_template) + 1)
+    escaped = set()
+    for match in re.finditer(r'\\.', yarrrml_template):
+        escaped.add(match.start() + 1)
     for i, character in enumerate(yarrrml_template):
+        if i in escaped:
+            continue
         if character == '(':
             open_parentheses.append(i)
         elif character == ')' and open_parentheses:
             closing[open_parentheses.pop()] = i
     for i in range(len(yarrrml_template) - 1, -1, -1):
-        next_closing[i] = i if yarrrml_template[i] == ')' else next_closing[i + 1]
+        next_closing[i] = i if yarrrml_template[i] == ')' and i not in escaped else next_closing[i + 1]
 
     position = 0
     while True:
         start = yarrrml_template.find('$(', position)
         if start < 0:
             return
-        if start > 0 and yarrrml_template[start - 1] == '\\':
+        if start in escaped:
             yield start - 1, start + 2, None
             position = start + 2
             continue
@@ -193,44 +202,40 @@ def _add_template(mapping_graph, term_map_bnode, yarrrml_template, constant_is_i
     return mapping_graph
 
 
-def _normalize_yarrrml_key_names(mappings):
-    if type(mappings) is dict:
-        for key, value in mappings.copy().items():
-            if key in ['mapping', 'm']:
-                mappings['mappings'] = mappings.pop(key)
-            elif key in ['source']:
-                mappings['sources'] = mappings.pop(key)
-            elif key in ['subject', 's']:
-                mappings['subjects'] = mappings.pop(key)
-            elif key in ['predicateobject', 'po']:
-                mappings['predicateobjects'] = mappings.pop(key)
-            elif key in ['predicate', 'p']:
-                mappings['predicates'] = mappings.pop(key)
-            elif key in ['inversepredicate', 'i']:
-                mappings['inversepredicates'] = mappings.pop(key)
-            elif key in ['object', 'o']:
-                mappings['objects'] = mappings.pop(key)
-            elif key in ['graph', 'g']:
-                mappings['graphs'] = mappings.pop(key)
-            elif key in ['fn', 'f']:
-                mappings['function'] = mappings.pop(key)
-            elif key in ['pms']:
-                mappings['parameters'] = mappings.pop(key)
-            elif key in ['pm']:
-                mappings['parameter'] = mappings.pop(key)
-            elif key in ['v']:
-                mappings['value'] = mappings.pop(key)
-            elif key in ['author', 'a']:
-                mappings['authors'] = mappings.pop(key)
+_KEY_ALIASES = {
+    'mapping': 'mappings', 'm': 'mappings', 'source': 'sources',
+    'subject': 'subjects', 's': 'subjects', 'predicateobject': 'predicateobjects',
+    'po': 'predicateobjects', 'predicate': 'predicates', 'p': 'predicates',
+    'inversepredicate': 'inversepredicates', 'i': 'inversepredicates',
+    'object': 'objects', 'o': 'objects', 'graph': 'graphs', 'g': 'graphs',
+    'fn': 'function', 'f': 'function', 'pms': 'parameters', 'pm': 'parameter',
+    'v': 'value', 'author': 'authors', 'a': 'authors',
+    'conditions': 'condition', 'c': 'condition',
+}
 
-        for key, value in mappings.items():
-            mappings[key] = _normalize_yarrrml_key_names(value)
 
-    elif type(mappings) is list:
-        for i, value in enumerate(mappings):
-            mappings[i] = _normalize_yarrrml_key_names(value)
+def _normalize_yarrrml_key_names(value, *, root=True):
+    if isinstance(value, list):
+        return [_normalize_yarrrml_key_names(item, root=False) for item in value]
+    if not isinstance(value, dict):
+        return value
 
-    return mappings
+    result = {}
+    for key, item in value.items():
+        normalized = _KEY_ALIASES.get(key, key)
+        if normalized in result:
+            warnings.warn(f'YARRRML uses both a key and a shortcut for `{normalized}`; using the last value.',
+                          UserWarning, stacklevel=2)
+        if root and normalized == 'mappings':
+            if not isinstance(item, dict):
+                raise ValueError('YARRRML mappings must be a YAML mapping.')
+            result[normalized] = {name: _normalize_yarrrml_key_names(mapping, root=False)
+                                  for name, mapping in item.items()}
+        elif root and normalized in ('prefixes', 'sources', 'targets', 'external', 'authors'):
+            result[normalized] = item
+        else:
+            result[normalized] = _normalize_yarrrml_key_names(item, root=False)
+    return result
 
 
 def _add_default_prefixes(mappings):
@@ -433,7 +438,7 @@ def _apply_value_conditions(term_map, value_conditions, position):
     term_type = term_map.get('type', _term_type(term_map, position))
     if 'function' in term_map:
         conditioned_value = {yarrrml_key: term_map[yarrrml_key]
-                             for yarrrml_key in ('function', 'parameters') if yarrrml_key in term_map}
+                             for yarrrml_key in ('function', 'parameters', 'return') if yarrrml_key in term_map}
         any_true = {'parameter': GREL_ANY_TRUE, 'value': conditioned_value}
     else:
         conditioned_value = term_map['value']
@@ -450,7 +455,7 @@ def _apply_value_conditions(term_map, value_conditions, position):
 
     # keep the term type, datatype and language of the original term map, replace its value
     conditioned_term_map = {yarrrml_key: yarrrml_value for yarrrml_key, yarrrml_value in term_map.items()
-                            if yarrrml_key not in ('condition', 'value', 'function', 'parameters')}
+                            if yarrrml_key not in ('condition', 'value', 'function', 'parameters', 'return')}
     if 'type' not in conditioned_term_map and term_type == 'iri':
         # a function gives literals, an IRI has to be written out
         conditioned_term_map['type'] = 'iri'
@@ -969,21 +974,578 @@ def _translate_yarrrml_to_rml(yarrrml_mapping):
     return mapping_graph
 
 
-def load_yarrrml(yarrrml_file):
-    with open(yarrrml_file) as f:
-        yaml = YAML(typ='safe', pure=True)
-        yarrrml_mapping = yaml.load(f)
+_RML = rdflib.Namespace(RML_NAMESPACE)
+_TERM_TYPES = {
+    'iri': _RML.IRI, 'literal': _RML.Literal, 'blank': _RML.BlankNode,
+    'blanknode': _RML.BlankNode, 'uri': _RML.URI,
+    'unsafeiri': _RML.UnsafeIRI, 'unsafeuri': _RML.UnsafeURI,
+}
+_FILE_FORMULATIONS = {'.csv': 'csv', '.json': 'jsonpath', '.xml': 'xpath'}
+_EXPRESSION_ESCAPE = re.compile(r'\\([\\():])')
 
-    yarrrml_mapping = _normalize_yarrrml_key_names(yarrrml_mapping)
 
-    yarrrml_mapping = _add_default_prefixes(yarrrml_mapping)
-    if 'external' in yarrrml_mapping:
-        yarrrml_mapping = _replace_yarrrml_external_references(yarrrml_mapping, yarrrml_mapping['external'])
-        yarrrml_mapping.pop('external')
-    yarrrml_mapping = _expand_prefixes_in_yarrrml_templates(yarrrml_mapping, yarrrml_mapping['prefixes'])
-    prefixes = yarrrml_mapping.pop('prefixes')
+class _NumericLexicalForm(str):
+    """Retain the YAML spelling of a number for RDF literal construction."""
 
-    yarrrml_mapping = _normalize_yarrrml_mapping(yarrrml_mapping, prefixes)
-    rml_mapping = _translate_yarrrml_to_rml(yarrrml_mapping)
+    def __new__(cls, lexical_form, datatype):
+        value = super().__new__(cls, lexical_form)
+        value.datatype = datatype
+        return value
 
-    return rml_mapping
+    def __getnewargs__(self):
+        return str(self), self.datatype
+
+
+class _YarrrmlConstructor(SafeConstructor):
+    def construct_number(self, node):
+        lexical_form = self.construct_scalar(node)
+        datatype = rdflib.XSD.integer if node.tag.endswith(':int') else rdflib.XSD.double
+        special = {'.inf': 'INF', '+.inf': 'INF', '-.inf': '-INF', '.nan': 'NaN'}
+        return _NumericLexicalForm(special.get(lexical_form.lower(), lexical_form), datatype)
+
+
+for _numeric_tag in ('int', 'float'):
+    _YarrrmlConstructor.add_constructor(f'tag:yaml.org,2002:{_numeric_tag}', _YarrrmlConstructor.construct_number)
+
+
+def _absolute_iri(value):
+    return isinstance(value, str) and re.match(r'^[A-Za-z][A-Za-z0-9+.-]*:[^\s]*$', value)
+
+
+def _rule_name(name):
+    # RFC 3987 permits Unicode in the iunreserved production.
+    unreserved = re.compile(r'[A-Za-z0-9._~\-\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]')
+
+    def allowed(character):
+        point = ord(character)
+        return (unreserved.fullmatch(character) or 0xE1000 <= point <= 0xEFFFD
+                or 0x10000 <= point <= 0xDFFFD and (point & 0xFFFF) <= 0xFFFD)
+
+    return ''.join(character if allowed(character) else quote(character, safe='') for character in name)
+
+
+def _normalize_file_sources(value, *, named=False):
+    if isinstance(value, list):
+        if not 1 <= len(value) <= 2:
+            raise ValueError('A source shortcut takes a path and an optional iterator.')
+        source = _normalize_file_sources(value[0], named=named)
+        if len(value) == 2:
+            if len(source) != 1:
+                raise ValueError('A source shortcut with an iterator takes one path.')
+            source[0]['iterator'] = value[1]
+        return source
+    if isinstance(value, str):
+        path, separator, formulation = value.rpartition('~')
+        if separator:
+            value = {'access': path, 'referenceFormulation': formulation}
+        elif named:
+            value = {'access': value}
+        else:
+            raise ValueError(f'Undefined YARRRML source `{value}`.')
+    if not isinstance(value, dict):
+        raise ValueError('A YARRRML source must be a mapping or a source shortcut.')
+    if 'query' in value or 'table' in value:
+        return [value]
+    paths = _as_list(value.get('access'))
+    if not paths or any(not isinstance(path, str) or not path for path in paths):
+        raise ValueError('A YARRRML file source requires access with a path.')
+    formulations = {
+        str(value.get('referenceFormulation') or _FILE_FORMULATIONS.get(Path(path).suffix.lower(), '')).lower()
+        for path in paths
+    }
+    if len(formulations) != 1:
+        raise ValueError('All access paths of a source must have the same reference formulation.')
+    formulation = formulations.pop()
+    if formulation not in REFERENCE_FORMULATION_DICT and formulation != 'tabular':
+        raise ValueError(f'Found an invalid reference formulation `{formulation}` in YARRRML source.')
+    return [dict(value, access=path, referenceFormulation=formulation) for path in paths]
+
+
+def _write_source(graph, node, source, mapping_dir):
+    if 'access' not in source:
+        _add_source(graph, source, node)
+        return
+    file = rdflib.BNode()
+    graph.add((node, _RML.source, file))
+    graph.add((file, rdflib.RDF.type, _RML.FilePath))
+    graph.add((file, _RML.path, rdflib.Literal(source['access'])))
+    roots = {'mapping': _RML.MappingDirectory, 'cwd': _RML.CurrentWorkingDirectory}
+    root = source.get('root', 'mapping')
+    if root not in roots:
+        raise ValueError(f'Invalid source root `{root}`.')
+    if mapping_dir is not None and 'root' not in source:
+        # Older Morph-KGC mappings resolved unqualified file paths against
+        # the working directory. Preserve that when only the old path exists.
+        path = Path(source['access'])
+        if not path.is_absolute() and not (mapping_dir / path).exists() and path.is_file():
+            root = 'cwd'
+    graph.add((file, _RML.root, roots[root]))
+    if 'encoding' in source:
+        graph.add((file, _RML.encoding, _RML[source['encoding'].upper()]))
+    if 'compression' in source:
+        graph.add((file, _RML.compression, _RML[source['compression']]))
+    for null in _as_list(source.get('nullValues', source.get('nullValue'))):
+        graph.add((file, _RML.null, rdflib.Literal(null)))
+    formulation = source['referenceFormulation']
+    ref = rdflib.URIRef(REFERENCE_FORMULATION_DICT.get(formulation, _RML.CSV))
+    if 'namespaces' in source:
+        if formulation != 'xpath':
+            raise ValueError('Source namespaces require the XPath reference formulation.')
+        ref = rdflib.BNode()
+        graph.add((ref, rdflib.RDF.type, _RML.XPathReferenceFormulation))
+        for prefix, namespace in source['namespaces'].items():
+            declaration = rdflib.BNode()
+            graph.add((ref, _RML.namespace, declaration))
+            graph.add((declaration, rdflib.RDF.type, _RML.Namespace))
+            graph.add((declaration, _RML.namespacePrefix, rdflib.Literal(prefix)))
+            graph.add((declaration, _RML.namespaceURL, rdflib.Literal(namespace)))
+    graph.add((node, _RML.referenceFormulation, ref))
+    if 'iterator' in source:
+        graph.add((node, _RML.iterator, rdflib.Literal(source['iterator'])))
+
+
+def _term_description(value):
+    if isinstance(value, dict):
+        return value.copy()
+    if isinstance(value, list):
+        if len(value) != 2 or not isinstance(value[1], str):
+            raise ValueError('An object shortcut takes a value and a datatype or language.')
+        expression, annotation = value
+        if annotation.endswith('~lang'):
+            return {'value': expression, 'language': annotation[:-5]}
+        return {'value': expression, 'datatype': annotation}
+    if isinstance(value, str):
+        expression, separator, term_type = value.rpartition('~')
+        if separator and term_type in _TERM_TYPES:
+            if isinstance(value, _PrefixedIRI):
+                expression = _PrefixedIRI(expression)
+            return {'value': expression, 'type': term_type}
+    return {'value': value}
+
+
+def _po_description(value):
+    if isinstance(value, dict):
+        allowed = {'predicates', 'objects', 'graphs', 'inversepredicates', 'condition',
+                   'type', 'language', 'datatype', 'targets'}
+        for key in value.keys() - allowed:
+            warnings.warn(f'Unknown YARRRML predicate-object key `{key}` was ignored.',
+                          UserWarning, stacklevel=2)
+        return value
+    if not isinstance(value, list) or len(value) not in (2, 3):
+        raise ValueError('A predicate-object shortcut takes a predicate, object and optional annotation.')
+    p, o, *annotation = value
+    if annotation:
+        o = [_term_description([item, annotation[0]]) for item in _as_list(o)]
+    return {'predicates': p, 'objects': o}
+
+
+def _rdf_type_predicate(predicate):
+    return _term_description(predicate).get('value') in ('a', RDF_TYPE)
+
+
+def _expression_type(term, position, rdf_type=False):
+    if 'type' in term:
+        term_type = _TERM_TYPES.get(term['type'])
+        if term_type is None or term_type == _RML.Literal and position not in ('objects', 'input'):
+            raise ValueError(f"Found an invalid termtype `{term['type']}` in YARRRML mapping.")
+        return term_type
+    value = term.get('value')
+    if position in ('objects', 'input'):
+        if 'datatype' in term or 'language' in term:
+            return _RML.Literal
+        if rdf_type or isinstance(value, str) and not _has_reference(value) and _is_iri(value):
+            return _RML.IRI
+        return _RML.Literal
+    if position in ('subjects', 'graphs') and value is None and 'function' not in term:
+        return _RML.BlankNode
+    return _RML.IRI
+
+
+def _write_expression(graph, node, value, term_type, *, predicate=False, annotation=None):
+    if value is None:
+        if term_type != _RML.BlankNode:
+            raise ValueError('A YARRRML expression requires a value.')
+        graph.add((node, _RML.termType, term_type))
+        return
+    if isinstance(value, str):
+        reference = _single_reference(value)
+        if reference is not None:
+            graph.add((node, _RML.reference, rdflib.Literal(_EXPRESSION_ESCAPE.sub(r'\1', reference))))
+            if not annotation:
+                graph.add((node, _RML.termType, term_type))
+            return
+        if _has_reference(value):
+            parts = []
+            offset = 0
+            for start, end, reference in _yarrrml_references(value):
+                parts.append(_escape_rml_template(_EXPRESSION_ESCAPE.sub(r'\1', value[offset:start])))
+                parts.append('$(' if reference is None else '{' + _escape_rml_template(
+                    _EXPRESSION_ESCAPE.sub(r'\1', reference)) + '}')
+                offset = end
+            parts.append(_escape_rml_template(_EXPRESSION_ESCAPE.sub(r'\1', value[offset:])))
+            graph.add((node, _RML.template, rdflib.Literal(''.join(parts))))
+            if not annotation:
+                graph.add((node, _RML.termType, term_type))
+            return
+        if not isinstance(value, _NumericLexicalForm):
+            value = _EXPRESSION_ESCAPE.sub(r'\1', value.replace('\\$(', '$('))
+    if term_type == _RML.BlankNode:
+        raise ValueError('A blank node cannot have a constant value in YARRRML.')
+    if term_type == _RML.Literal:
+        if isinstance(annotation, rdflib.URIRef):
+            constant = rdflib.Literal(value, datatype=annotation, normalize=False)
+        elif isinstance(annotation, rdflib.Literal):
+            constant = rdflib.Literal(value, lang=str(annotation))
+        else:
+            datatype = value.datatype if isinstance(value, _NumericLexicalForm) else None
+            constant = rdflib.Literal(value, datatype=datatype, normalize=False)
+    else:
+        constant = rdflib.URIRef(RDF_TYPE if predicate and value == 'a' else str(value))
+    graph.add((node, _RML.constant, constant))
+
+
+def _write_term(graph, holder, property_, term, position, prefixes, rdf_type=False):
+    node = rdflib.BNode()
+    graph.add((holder, property_, node))
+    kind = _expression_type(term, position, rdf_type)
+    language, datatype = term.get('language'), term.get('datatype')
+    annotation = 'language' if language is not None else 'datatype' if datatype is not None else None
+    constant_annotation = None
+    if annotation and isinstance(term[annotation], str) and not _has_reference(term[annotation]):
+        constant_annotation = (rdflib.Literal(language) if annotation == 'language' else rdflib.URIRef(datatype))
+    if 'condition' in term:
+        condition = _as_list(term['condition'])
+        if any(not isinstance(item, dict) for item in condition):
+            raise ValueError('A value condition requires a function.')
+        term = _apply_value_conditions(term, condition, position)
+        kind = _expression_type(term, position, rdf_type)
+    if 'function' in term:
+        term = term.copy()
+        if isinstance(term['function'], list):
+            term['function'], term['return'] = term['function']
+        term.update(_normalize_function_parameters(term, prefixes))
+        execution = rdflib.BNode()
+        graph.add((node, _RML.functionExecution, execution))
+        _write_term(graph, execution, _RML.functionMap, {'value': term['function']}, 'function', prefixes)
+        if 'return' in term:
+            _write_term(graph, node, _RML.returnMap, _term_description(term['return']), 'return', prefixes)
+        for parameter in term.get('parameters', []):
+            input_node = rdflib.BNode()
+            graph.add((execution, _RML.input, input_node))
+            _write_term(graph, input_node, _RML.parameterMap, {'value': parameter['parameter']}, 'parameter', prefixes)
+            value = _term_description(parameter['value'])
+            if parameter.get('iri'):
+                value['type'] = 'iri'
+            _write_term(graph, input_node, _RML.inputValueMap, value, 'input', prefixes)
+        if 'type' in term or 'condition' in term:
+            graph.add((node, _RML.termType, kind))
+    else:
+        value = term.get('value')
+        if position == 'graphs' and value == 'defaultGraph':
+            value = RML_DEFAULT_GRAPH
+        _write_expression(graph, node, value, kind, predicate=position == 'predicates', annotation=constant_annotation or annotation)
+        if constant_annotation is not None and graph.value(node, _RML.constant) is not None:
+            return node
+    if annotation:
+        value = _term_description(term[annotation])
+        if 'value' in value and isinstance(value['value'], str) and not _has_reference(value['value']):
+            expression = value['value']
+            constant = rdflib.Literal(expression) if annotation == 'language' else rdflib.URIRef(expression)
+            graph.add((node, _RML[annotation], constant))
+        else:
+            if annotation == 'language':
+                value['type'] = 'literal'
+            _write_term(graph, node, _RML[annotation + 'Map'], value,
+                        'input' if annotation == 'language' else 'datatype', prefixes)
+    return node
+
+
+def _join_pairs(condition, *, allow_legacy=False):
+    if condition is None:
+        return []
+    if allow_legacy and isinstance(condition, dict) and condition.get('function') == 'equal':
+        # The older explicit join syntax marked which side each parameter
+        # came from. Its unmarked spelling is invalid under the current spec.
+        parameters = condition.get('parameters', [])
+        if parameters and all(isinstance(p, list) and len(p) == 3 and
+                              (p[0], p[2]) in (('str1', 's'), ('str2', 'o')) for p in parameters):
+            children = [value for name, value, _ in parameters if name == 'str1']
+            parents = [value for name, value, _ in parameters if name == 'str2']
+            if children and len(children) == len(parents):
+                return _join_pairs([list(pair) for pair in zip(children, parents)])
+    if not isinstance(condition, list):
+        raise ValueError('A join condition requires a pair of expressions.')
+    pairs = condition if condition and isinstance(condition[0], list) else [condition]
+    if any(not isinstance(pair, list) or len(pair) != 2 or
+           not all(isinstance(value, (str, int, float, bool)) for value in pair) for pair in pairs):
+        raise ValueError('A join condition requires exactly two expressions per pair.')
+    return pairs
+
+
+def _write_authors(graph, dataset, authors, triples_maps):
+    void = rdflib.Namespace('http://rdfs.org/ns/void#')
+    graph.add((dataset, rdflib.RDF.type, void.Dataset))
+    for triples_map in triples_maps:
+        graph.add((dataset, void.exampleResource, triples_map))
+    for author in _as_list(authors):
+        if _absolute_iri(author):
+            node = rdflib.URIRef(author)
+        else:
+            if isinstance(author, str):
+                parsed = re.fullmatch(r'(?P<name>[^<()]*?)(?:\s*<(?P<email>[^>]+)>)?'
+                                      r'(?:\s*\((?P<website>[^)]+)\))?', author.strip())
+                if not parsed:
+                    raise ValueError(f'Invalid YARRRML author `{author}`.')
+                author = parsed.groupdict()
+            node = rdflib.BNode()
+            graph.add((node, rdflib.RDF.type, rdflib.FOAF.Person))
+            if author.get('name'):
+                graph.add((node, rdflib.RDFS.label, rdflib.Literal(author['name'])))
+            if author.get('email'):
+                graph.add((node, rdflib.FOAF.mbox, rdflib.URIRef('mailto:' + author['email'])))
+            if author.get('website'):
+                graph.add((node, rdflib.FOAF.homepage, rdflib.URIRef(author['website'])))
+        graph.add((dataset, rdflib.DCTERMS.contributor, node))
+
+
+def _translate_rules(document, prefixes, mapping_dir):
+    graph = rdflib.Graph()
+    graph.bind('rml', _RML)
+    for prefix, namespace in prefixes.items():
+        graph.bind(prefix, namespace)
+    rule_base = document.get('ruleBase')
+    for key in ('ruleBase', 'base'):
+        if key in document and not _absolute_iri(document[key]):
+            raise ValueError(f'YARRRML {key} must be an absolute IRI.')
+    used_names = set()
+
+    def rule_id(name):
+        local = _rule_name(str(name))
+        if local in used_names:
+            raise ValueError(f'Duplicate YARRRML rule name `{local}`.')
+        used_names.add(local)
+        return rdflib.URIRef(f'{rule_base.split("#", 1)[0] if rule_base else ""}#{local}')
+
+    named_sources = {}
+    for name, value in document.get('sources', {}).items():
+        sources = _normalize_file_sources(value, named=True)
+        nodes = [rule_id(name if len(sources) == 1 else f'{name}_{i}') for i in range(len(sources))]
+        for node, source in zip(nodes, sources):
+            _write_source(graph, node, source, mapping_dir)
+        named_sources[name] = nodes
+
+    triples_maps = {}
+    combinations = {}
+    for name, mapping in document.get('mappings', {}).items():
+        if not isinstance(mapping, dict) or not mapping:
+            raise ValueError(f'The YARRRML mapping `{name}` must have content.')
+        if 'base' in mapping and not _absolute_iri(mapping['base']):
+            raise ValueError(f'The base of YARRRML mapping `{name}` must be an absolute IRI.')
+        sources = []
+        source_values = mapping.get('sources')
+        if (isinstance(source_values, list) and len(source_values) == 2
+                and all(isinstance(value, str) for value in source_values)
+                and source_values[0].lower().endswith(('~jsonpath', '~xpath'))
+                and source_values[1] not in named_sources and '~' not in source_values[1]):
+            source_values = [source_values]
+        for source in _as_list(source_values):
+            if isinstance(source, str) and source in named_sources:
+                sources.extend(named_sources[source])
+            else:
+                for source_description in _normalize_file_sources(source):
+                    node = rdflib.BNode()
+                    _write_source(graph, node, source_description, mapping_dir)
+                    sources.append(node)
+        subjects = [_term_description(s) for s in (_as_list(mapping.get('subjects')) or [None])]
+        if 'condition' in mapping:
+            for subject in subjects:
+                subject['condition'] = _as_list(subject.get('condition')) + _as_list(mapping['condition'])
+        graphs = _as_list(mapping['graphs']) or [None] if 'graphs' in mapping else []
+        triples_maps[name] = []
+        for source in sources or [None]:
+            for subject in subjects:
+                index = len(triples_maps[name])
+                iri = rule_id(name if len(sources or [None]) * len(subjects) == 1 else f'{name}_{index}')
+                triples_maps[name].append((iri, source, subject, mapping.get('base', document.get('base')), graphs))
+        combinations[name] = [_po_description(po) for po in _as_list(mapping.get('predicateobjects'))]
+
+    def add_subject(iri, source, subject, base, graphs):
+        graph.add((iri, rdflib.RDF.type, _RML.TriplesMap))
+        if source is not None:
+            graph.add((iri, _RML.logicalSource, source))
+        if base:
+            graph.add((iri, _RML.baseIRI, rdflib.URIRef(base)))
+        sm = _write_term(graph, iri, _RML.subjectMap, subject, 'subjects', prefixes)
+        for value in graphs:
+            _write_term(graph, sm, _RML.graphMap, _term_description(value), 'graphs', prefixes)
+
+    def add_pom(iri, predicates, graphs, condition=None):
+        pom = rdflib.BNode()
+        graph.add((iri, _RML.predicateObjectMap, pom))
+        for value in predicates:
+            term = _term_description(value)
+            if condition:
+                term['condition'] = _as_list(term.get('condition')) + _as_list(condition)
+            _write_term(graph, pom, _RML.predicateMap, term, 'predicates', prefixes)
+        for value in graphs:
+            _write_term(graph, pom, _RML.graphMap, _term_description(value), 'graphs', prefixes)
+        return pom
+
+    def add_join(pom, parent, pairs):
+        om = rdflib.BNode()
+        graph.add((pom, _RML.objectMap, om))
+        graph.add((om, _RML.parentTriplesMap, parent))
+        for child, parent_expression in pairs:
+            join = rdflib.BNode()
+            graph.add((om, _RML.joinCondition, join))
+            for side, value in ((_RML.childMap, child), (_RML.parentMap, parent_expression)):
+                side_node = rdflib.BNode()
+                graph.add((join, side, side_node))
+                _write_expression(graph, side_node, value, _RML.Literal, annotation=True)
+
+    def combination_graphs(po):
+        return (_as_list(po['graphs']) or [None]) if 'graphs' in po else []
+
+    def object_terms(po):
+        for value in _as_list(po.get('objects')):
+            term = _term_description(value)
+            for key in ('type', 'language', 'datatype'):
+                if key in po:
+                    term[key] = po[key]
+            yield term
+
+    def parents(term):
+        for name in _as_list(term['mappings']):
+            if name not in triples_maps:
+                raise ValueError(f'Undefined parent mapping `{name}` in YARRRML.')
+            yield from triples_maps[name]
+
+    for name, rules in triples_maps.items():
+        for rule in rules:
+            add_subject(*rule)
+            iri = rule[0]
+            for po in combinations[name]:
+                predicates = _as_list(po.get('predicates'))
+                objects = list(object_terms(po))
+                if not predicates or not objects:
+                    if not predicates and not objects:
+                        continue
+                    raise ValueError('A predicate-object combination needs predicates and objects.')
+                # rdf:type changes the default object type; a mixed predicate list can
+                # therefore require two combinations for the same object expressions.
+                groups = [predicates]
+                if any(_rdf_type_predicate(p) for p in predicates) and not all(_rdf_type_predicate(p) for p in predicates):
+                    if any(_expression_type(o, 'objects') != _expression_type(o, 'objects', True)
+                           for o in objects if 'mappings' not in o):
+                        groups = [[p for p in predicates if _rdf_type_predicate(p) == is_type]
+                                  for is_type in (True, False)]
+                for group in groups:
+                    pom = add_pom(iri, group, combination_graphs(po), po.get('condition'))
+                    for term in objects:
+                        if 'mappings' in term:
+                            pairs = _join_pairs(term.get('condition'), allow_legacy=mapping_dir is not None)
+                            for parent in parents(term):
+                                add_join(pom, parent[0], pairs)
+                        else:
+                            _write_term(graph, pom, _RML.objectMap, term, 'objects', prefixes,
+                                        all(_rdf_type_predicate(p) for p in group))
+
+        inverse_index = 0
+        for po in combinations[name]:
+            inverses = _as_list(po.get('inversepredicates'))
+            if not inverses:
+                continue
+            graphs = combination_graphs(po)
+            for term in object_terms(po):
+                joined = 'mappings' in term
+                if joined:
+                    for value in inverses + rules[0][4] + graphs:
+                        description = _term_description(value)
+                        expression = description.get('value')
+                        if (not isinstance(expression, str) or _has_reference(expression)
+                                or 'function' in description
+                                or description.get('type') in ('blank', 'blanknode')):
+                            raise ValueError('An inverse join requires constant inverse predicates and graph names.')
+                    targets = [(source, subject, base) for _, source, subject, base, _ in parents(term)]
+                    conditions = _join_pairs(term.get('condition'), allow_legacy=mapping_dir is not None)
+                    pairs = [(parent, child) for child, parent in conditions]
+                else:
+                    predicates = _as_list(po.get('predicates'))
+                    kind = _expression_type(term, 'objects', all(_rdf_type_predicate(p) for p in predicates))
+                    if kind == _RML.Literal:
+                        raise ValueError('An inverse predicate requires an IRI or blank-node object.')
+                    if kind == _RML.BlankNode and term.get('value') is None and 'function' not in term:
+                        raise ValueError('An inverse predicate requires a blank-node object to have a value.')
+                    targets = [(source, term, rules[0][3]) for source in dict.fromkeys(rule[1] for rule in rules)]
+                for index, (source, subject, base) in enumerate(targets):
+                    local_name = f'{name}_inverse_{inverse_index}'
+                    iri = rule_id(local_name if len(targets) == 1 else f'{local_name}_{index}')
+                    add_subject(iri, source, subject, base, rules[0][4])
+                    pom = add_pom(iri, inverses, graphs)
+                    for parent, parent_source, original_subject, _, _ in rules:
+                        if joined:
+                            add_join(pom, parent, pairs)
+                        elif source == parent_source:
+                            if (_expression_type(original_subject, 'subjects') == _RML.BlankNode
+                                    and original_subject.get('value') is None and 'function' not in original_subject):
+                                raise ValueError('An inverse predicate requires a blank-node subject to have a value.')
+                            object_ = dict(original_subject)
+                            object_.setdefault('type', 'iri')
+                            _write_term(graph, pom, _RML.objectMap, object_, 'objects', prefixes)
+                inverse_index += 1
+
+    if document.get('authors'):
+        _write_authors(graph, rule_id('rules'), document['authors'],
+                       list(graph.subjects(rdflib.RDF.type, _RML.TriplesMap)))
+    return graph
+
+
+def _legacy_source_lists(document):
+    # Older Morph-KGC documents used a nested singleton list per file. Keep
+    # their historical rule IDs and graph layout for existing callers.
+    return any(isinstance(source, list) and len(source) == 1
+               for mapping in document.get('mappings', {}).values() if isinstance(mapping, dict)
+               for source in _as_list(mapping.get('sources')))
+
+
+def load_yarrrml(yarrrml_file, *, as_rml=False):
+    """Load a YARRRML mapping. Preserve RML-IO descriptions when as_rml is true."""
+    yaml = YAML(typ='safe', pure=True)
+    yaml.Constructor = _YarrrmlConstructor
+    with open(yarrrml_file, encoding='utf-8') as f:
+        document = yaml.load(f)
+    if not isinstance(document, dict):
+        raise ValueError('A YARRRML document must be a YAML mapping.')
+
+    document = _normalize_yarrrml_key_names(document)
+    if any(not prefix or prefix.endswith('.') for prefix in document.get('prefixes', {})):
+        raise ValueError('YARRRML prefix names cannot be empty or end with a dot.')
+    document = _add_default_prefixes(document)
+    if 'external' in document:
+        document = _replace_yarrrml_external_references(document, document['external'])
+        document.pop('external')
+
+    prefixes = document.pop('prefixes')
+    legacy = not as_rml and _legacy_source_lists(document)
+    # Source paths, identifiers, namespaces and metadata are not term
+    # expressions. Expand prefixes only inside mapping term descriptions.
+    for mapping in document.get('mappings', {}).values():
+        if isinstance(mapping, dict):
+            for key in ('subjects', 'predicateobjects', 'graphs', 'condition'):
+                if key in mapping:
+                    mapping[key] = _expand_prefixes_in_yarrrml_templates(mapping[key], prefixes)
+    if legacy:
+        return _translate_yarrrml_to_rml(_normalize_yarrrml_mapping(document, prefixes))
+
+    if not as_rml:
+        for name, mapping in document.get('mappings', {}).items():
+            if isinstance(mapping, dict) and mapping and 'sources' not in mapping:
+                raise ValueError(f'Found the mapping `{name}` without a source in YARRRML mapping.')
+    mapping_dir = None if as_rml else Path(yarrrml_file).resolve().parent
+    graph = _translate_rules(document, prefixes, mapping_dir)
+    if as_rml:
+        return graph
+    # The YARRRML entry in MappingParser receives the executable graph
+    # directly, so apply the same file-path normalization as its Turtle entry.
+    from .rml import normalize_rml_file_graph
+    return normalize_rml_file_graph(graph, yarrrml_file)
