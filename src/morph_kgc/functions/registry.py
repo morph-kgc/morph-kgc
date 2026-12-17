@@ -26,6 +26,7 @@ from .bif_decorator import *
 
 from .grel import *              # needed to populate bif_dict
 from . import reconciliation     # noqa: F401  needed to populate bif_dict
+from . import rml_fn             # noqa: F401  needed to populate bif_dict
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,10 +45,32 @@ class RegisteredFunction:
     vectorized:        bool = False
     # Keyword argument through which the outcomes of a call are reported.
     outcomes_parameter: Optional[str] = None
+    # IRIs of the fno:Output of the function, in the order of its description.
+    outputs:           tuple = ()
 
     @property
     def is_stateful(self) -> bool:
         return self.initializer is not None
+
+    def output_position(self, return_iri: str = "", execution_id: str = "") -> Optional[int]:
+        """
+        The position, among the declared outputs, of the output *return_iri*
+        (rml:return) selects: the first one when *return_iri* is empty. None
+        when the function declares no output: its only, unnamed output is used
+        whatever the rml:return. Raises ValueError for an output the function
+        does not declare.
+        """
+        if not self.outputs:
+            return None
+        if not return_iri:
+            return 0
+        if return_iri not in self.outputs:
+            raise ValueError(
+                f"Function execution '{execution_id}' selects the output '{return_iri}' "
+                f"(rml:return) of function '{self.function_iri}', which has no such "
+                f"output. Its outputs are: {', '.join(self.outputs)}."
+            )
+        return self.outputs.index(return_iri)
 
 
 class FunctionRegistry:
@@ -87,6 +110,7 @@ class FunctionRegistry:
             context_parameter = entry.get("context_parameter", DEFAULT_CONTEXT_PARAMETER),
             vectorized        = entry.get("vectorized", False),
             outcomes_parameter = entry.get("outcomes_parameter"),
+            outputs           = entry.get("outputs", ()),
         )
 
     @classmethod

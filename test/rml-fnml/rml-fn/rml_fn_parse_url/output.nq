@@ -1,0 +1,6 @@
+<http://example.org/alice> <http://example.org/domain> "alice.example.org" .
+<http://example.org/alice> <http://example.org/protocol> "https" .
+<http://example.org/alice> <http://example.org/path> "about" .
+<http://example.org/bob> <http://example.org/domain> "bob.example.com" .
+<http://example.org/bob> <http://example.org/protocol> "http" .
+<http://example.org/bob> <http://example.org/path> "docs/index.html" .
