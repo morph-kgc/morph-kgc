@@ -8,7 +8,8 @@ __license__ = "Apache-2.0"
 FNML domain model
 Representation of a resolved FNML execution.
 
-FNMLExecution    — one function call: function IRI + list of InputBinding
+FNMLExecution    — one function call: function IRI + list of InputBinding,
+                   and the output its result is taken from (rml:return)
 InputBinding     — one rml:input: parameter IRI + list of ValueBinding
 ValueBinding     — one rml:inputValueMap: map_type + map_value
 """
@@ -43,3 +44,6 @@ class FNMLExecution:
     execution_id: str             # blank-node or IRI identifying the execution
     function_iri: str             # rml:functionMap constant value
     inputs:       list[InputBinding] = field(default_factory=list)
+    # rml:returnMap constant of the term maps executing it: the output of the
+    # function its result is taken from; empty for the first output (PR #419)
+    return_iri:   str = ""

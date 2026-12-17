@@ -361,6 +361,54 @@ def _build_join_conditions(join_dict_entry) -> list[JoinCondition]:
 # Graph → RMLMapping conversion
 ##############################################################################
 
+def _function_return(mapping_graph, term_map) -> str:
+    """
+    The output a function-valued term map selects with rml:returnMap
+    (rml:return), or '' when it selects none (the first output). PR #419
+    """
+    return_maps = list(mapping_graph.objects(term_map, rdflib.URIRef(RML_RETURN_MAP)))
+    if not return_maps:
+        return ""
+    if len(return_maps) > 1:
+        raise ValueError(
+            f"Term map {str(term_map)!r} has {len(return_maps)} rml:returnMap: a "
+            "function-valued term map selects a single output of its function."
+        )
+    output = mapping_graph.value(return_maps[0], rdflib.URIRef(RML_CONSTANT))
+    if output is None:
+        raise ValueError(
+            f"The rml:returnMap of term map {str(term_map)!r} is not constant-valued: "
+            "it must name an output of the function, as in `rml:return <output IRI>`."
+        )
+    return str(output)
+
+
+def _split_function_executions_by_return(mapping_graph: rdflib.Graph) -> rdflib.Graph:
+    """
+    Give every function execution a single output to take its result from.
+
+    rml:return sits on the term maps executing a function (rml:functionExecution),
+    not on the execution: an execution executed by term maps selecting different
+    outputs is copied, so that each copy is executed by the term maps selecting
+    one of them. PR #419
+    """
+    execution_property = rdflib.URIRef(RML_EXECUTION)
+    executions: dict = defaultdict(lambda: defaultdict(list))
+    for term_map, execution in list(mapping_graph.subject_objects(execution_property)):
+        executions[execution][_function_return(mapping_graph, term_map)].append(term_map)
+
+    for execution, by_return in executions.items():
+        # the term maps selecting the first output (in IRI order) keep the execution
+        for output in sorted(by_return)[1:]:
+            copy = rdflib.BNode()
+            for predicate, object_ in list(mapping_graph.predicate_objects(execution)):
+                mapping_graph.add((copy, predicate, object_))
+            for term_map in by_return[output]:
+                mapping_graph.remove((term_map, execution_property, execution))
+                mapping_graph.add((term_map, execution_property, copy))
+    return mapping_graph
+
+
 def _parse_fnml_execution(
     mapping_graph,
     execution_node,
@@ -400,10 +448,23 @@ def _parse_fnml_execution(
             f"Execution {execution_id!r} has no function IRI."
         )
 
+    # after _split_function_executions_by_return, every term map executing it
+    # selects the same output
+    outputs = {
+        _function_return(mapping_graph, term_map)
+        for term_map in mapping_graph.subjects(rdflib.URIRef(RML_EXECUTION), execution_node)
+    }
+    if len(outputs) > 1:
+        raise ValueError(
+            f"Execution {execution_id!r} is executed by term maps selecting different "
+            f"outputs (rml:return): {', '.join(sorted(o or '(first output)' for o in outputs))}."
+        )
+
     execution = FNMLExecution(
         execution_id=execution_id,
         function_iri=str(function_iri),
         inputs=[],
+        return_iri=outputs.pop() if outputs else "",
     )
 
     cache[execution_id] = execution
@@ -606,6 +667,7 @@ def _graph_to_rml_mapping(
     All three result sets (RML rules, FNML entries, HTTP-API entries) are
     built as typed dataclass instances.
     """
+    mapping_graph = _split_function_executions_by_return(mapping_graph)
     rml_qr  = mapping_graph.query(_RML_PARSING_QUERY)
     join_qr = mapping_graph.query(_RML_JOIN_CONDITION_PARSING_QUERY)
 
@@ -1171,6 +1233,22 @@ class MappingParser:
 
         self._validate_triple_term_maps()
         self._validate_direction_maps()
+        self._validate_function_returns()
+
+    def _validate_function_returns(self):
+        """
+        Check that the output each function execution selects (rml:return) is
+        one its function declares, before any data is read. A function that is
+        unknown here (or declares no output) is left to execution. PR #419
+        """
+        from ..functions.registry import FunctionRegistry
+
+        for execution in self.rml_mapping.fnml_executions.values():
+            if not execution.return_iri:
+                continue
+            registered = FunctionRegistry.try_get(execution.function_iri, self.config)
+            if registered is not None:
+                registered.output_position(execution.return_iri, execution.execution_id)
 
     def _validate_triple_term_maps(self):
         """

@@ -1,0 +1,26 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix rml-fn: <http://w3id.org/rml/fn/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <http://example.org/> .
+
+@base <http://example.org/base/> .
+
+<#TM> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source "test/rml-fnml/rml-fn/rml_fn_replace/texts.csv" ;
+        rml:referenceFormulation rml:CSV
+    ] ;
+    rml:subjectMap [ rml:template "http://example.org/{id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:text ;
+        rml:objectMap [
+            rml:functionExecution [
+                rml:function rml-fn:replace ;
+                rml:input
+                [ rml:parameter rml-fn:input ; rml:inputValueMap [ rml:reference "text" ] ] ,
+                [ rml:parameter rml-fn:find ; rml:inputValueMap [ rml:reference "find" ] ] ,
+                [ rml:parameter rml-fn:replacement ; rml:inputValueMap [ rml:reference "replacement" ] ]
+            ]
+        ]
+    ] .

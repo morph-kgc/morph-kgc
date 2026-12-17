@@ -12,8 +12,18 @@ the result into a new column named after the execution id.
 Public API
 ----------
 execute_fnml(data, execution, config, in_recursion=False) -> pd.DataFrame
+
+Results
+-------
+The result written for a row is the output the execution selects (rml:return,
+the first declared output without it) of what the function returned, see
+:meth:`RegisteredFunction.output_position`. A boolean is written as its
+xsd:boolean lexical form, "true" or "false", the form the GREL boolean
+functions return, so that it reads the same as the condition of another
+function (grel:controls_if, rml-fn:IF) and as a literal.
 """
 
+import numpy as np
 import pandas as pd
 
 from ..constants import RML_EXECUTION
@@ -63,6 +73,8 @@ def execute_fnml(
 
     params   = resolve_params(data, execution, config, registered.parameters)
     function = registered.function
+    # Checked before any row, so that a wrong rml:return fails the run at once.
+    select   = _output_selector(registered, execution)
 
     # The shared context of a stateful function is read once per execution and
     # handed to the transformation function on every row.
@@ -90,13 +102,13 @@ def execute_fnml(
                     f"{type(exec_res).__name__}"
                     f"{f' of {len(exec_res)}' if isinstance(exec_res, (list, tuple)) else ''}."
                 )
-            exec_res = list(exec_res)
+            exec_res = [select(result) for result in exec_res]
         else:
             exec_res = []
             for i in range(len(data)):
                 row_params = {k: v[i] for k, v in params.items()}
                 row_params.update(fixed_params)
-                exec_res.append(function(**row_params))
+                exec_res.append(select(function(**row_params)))
     finally:
         # What the function reported, also when it failed (e.g. a value it was
         # told to abort the run on).
@@ -114,3 +126,42 @@ def execute_fnml(
         data = data.explode(execution.execution_id)
 
     return data
+
+
+def _lexical_form(value):
+    """A boolean as its xsd:boolean lexical form, in a list result too."""
+    if isinstance(value, (bool, np.bool_)):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return [_lexical_form(item) for item in value]
+    return value
+
+
+def _output_selector(registered, execution: FNMLExecution):
+    """
+    The function taking what *registered* returned for a row to the result of
+    *execution*: the output it selects (rml:return), as a lexical form.
+
+    A function declaring several outputs returns a dict from output IRI to
+    value (an output missing from it gives no value) or a tuple of its values
+    in declaration order. Any other result is the value of its first output
+    (and gives no value for another one).
+    """
+    position = registered.output_position(execution.return_iri, execution.execution_id)
+    if position is None:
+        # A function declaring no output: its only output, whatever the rml:return.
+        return _lexical_form
+
+    output_iri = registered.outputs[position]
+    several = len(registered.outputs) > 1
+
+    def select(result):
+        if isinstance(result, dict):
+            result = result.get(output_iri)
+        elif several and isinstance(result, tuple):
+            result = result[position] if position < len(result) else None
+        elif position:
+            result = None
+        return _lexical_form(result)
+
+    return select

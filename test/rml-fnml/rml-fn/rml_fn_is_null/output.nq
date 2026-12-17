@@ -1,0 +1,4 @@
+<http://example.org/1> <http://example.org/isNull> "false" .
+<http://example.org/2> <http://example.org/isNull> "true" .
+<http://example.org/1> <http://example.org/isNotNull> "true" .
+<http://example.org/2> <http://example.org/isNotNull> "false" .

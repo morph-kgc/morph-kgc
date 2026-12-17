@@ -1,0 +1,5 @@
+[
+  {"id": "alice", "homepage": "https://alice.example.org/about"},
+  {"id": "bob", "homepage": "http://bob.example.com/docs/index.html"},
+  {"id": "carol", "homepage": "not a URL"}
+]

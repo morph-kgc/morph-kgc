@@ -1,0 +1,5 @@
+<http://example.org/1> <http://example.org/html> "Tom &amp; &quot;Jerry&quot; &lt;it&#x27;s&gt;" .
+<http://example.org/1> <http://example.org/xml> "Tom &amp; \"Jerry\" &lt;it's&gt;" .
+<http://example.org/1> <http://example.org/csv> "\"Tom & \"\"Jerry\"\" <it's>\"" .
+<http://example.org/1> <http://example.org/url> "Tom%20%26%20%22Jerry%22%20%3Cit%27s%3E" .
+<http://example.org/1> <http://example.org/javascript> "Tom & \\\"Jerry\\\" <it's>" .
