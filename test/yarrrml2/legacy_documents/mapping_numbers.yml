@@ -1,0 +1,29 @@
+# YAML numbers are xsd:integer and xsd:double literals on the older translator too, as on the
+# YARRRML 2 translator: a hexadecimal or octal integer in decimal, a form of YAML 1.1 only a string
+prefixes:
+  ex: http://example.com/
+mappings:
+  nested:
+    sources: [[test/yarrrml2/legacy_documents/people.csv~csv]]
+    s: ex:nested/$(id)
+    po:
+      - [ex:integer, 42]
+      - [ex:double, 1.50]
+      - [ex:hexadecimal, 0x1A]
+      - [ex:octal, 0o17]
+      - [ex:underscore, 1_000]
+      - [ex:list, [-2, x]]
+      - [ex:typed, 1.50, xsd:decimal]
+      - p: ex:dictionary
+        o: {value: 7}
+      - p: ex:dictionaryBoolean
+        o: {value: false}
+      - p: ex:dictionaryTyped
+        o: {value: 7, datatype: xsd:decimal}
+      - p: ex:dictionaryLiteral
+        o: {value: 7, type: literal}
+  # a flat source in the same document goes to the older translator as well
+  flat:
+    sources: [test/yarrrml2/legacy_documents/people.csv~csv]
+    s: ex:flat/$(id)
+    po: [[ex:integer, 42]]

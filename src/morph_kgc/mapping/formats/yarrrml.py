@@ -758,14 +758,24 @@ def _normalize_yarrrml_mapping(mappings, prefixes):
                     else:
                         mapping_value['predicateobjects']['objects'] = {'value': mapping_value['predicateobjects']['objects']}
                 elif isinstance(mapping_value['predicateobjects']['objects'], bool):
-                    # a YAML boolean is an xsd:boolean literal, as on the YARRRML 2 translator
-                    mapping_value['predicateobjects']['objects'] = {
-                        'value': mapping_value['predicateobjects']['objects'], 'datatype': XSD_BOOLEAN}
+                    # a YAML boolean, its datatype is added below
+                    mapping_value['predicateobjects']['objects'] = {'value': mapping_value['predicateobjects']['objects']}
 
             # type, datatype, language defined in the predicateobject level (example 68 YARRRML spec)
             for property in ['type', 'datatype', 'language']:
                 if property in mapping_value['predicateobjects']:
                     mapping_value['predicateobjects']['objects'][property] = mapping_value['predicateobjects'][property]
+
+            # a YAML boolean or number as the value of an object without datatype, language or another
+            # term type is an xsd:boolean, xsd:integer or xsd:double literal, as on the YARRRML 2
+            # translator. A number has the lexical form that the YAML constructor gives it
+            objects = mapping_value['predicateobjects'].get('objects')
+            if (type(objects) is dict and 'function' not in objects and 'datatype' not in objects
+                    and 'language' not in objects and objects.get('type', 'literal') == 'literal'):
+                if isinstance(objects.get('value'), bool):
+                    objects['datatype'] = XSD_BOOLEAN
+                elif _is_number(objects.get('value')):
+                    objects['datatype'] = objects['value'].datatype
 
     #############################################################################
     ############################ FUNCTIONS ######################################
