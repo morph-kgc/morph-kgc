@@ -1,0 +1,19 @@
+# a YAML boolean used as an IRI is the relative IRI true or false, resolved against the base like
+# any other relative constant, and never True or False (PR #419)
+base: http://example.com/base/
+prefixes:
+  ex: http://example.com/
+mappings:
+  true:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    po:
+      - p: ex:object
+        o: {value: true, type: iri}
+      - p: ex:conditioned
+        o: {value: false, type: iri, condition: {function: equal, parameters: [[str1, $(name)], [str2, Ann]]}}
+      - p: {value: true}
+        o: ex:x
+      - p: ex:graph
+        o: ex:y
+        g: false

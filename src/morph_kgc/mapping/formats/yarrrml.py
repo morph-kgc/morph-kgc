@@ -1167,6 +1167,14 @@ def _is_scalar(value):
     return isinstance(value, (str, int, float, bool))
 
 
+def _scalar_text(value):
+    # the text of a scalar in an IRI, a template or a name: a YAML boolean is true or false, the
+    # lexical form of an xsd:boolean, and not Python's True or False
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    return str(value)
+
+
 # ── Names ────────────────────────────────────────────────────────────────────
 
 def _absolute_iri(value):
@@ -1557,7 +1565,7 @@ def _write_expression(graph, node, value, term_type, default_term_type, *, predi
 
     if term_type == RML_BLANK_NODE:
         raise ValueError(f'The {_POSITION_NAMES.get(position, position)} of {label} is a blank node, and a '
-                         f'blank node cannot have the constant value `{value}`.')
+                         f'blank node cannot have the constant value `{_scalar_text(value)}`.')
     if term_type == RML_LITERAL:
         if isinstance(value, bool):
             lexical_form, datatype = ('true' if value else 'false'), _iri(XSD_BOOLEAN)
@@ -1572,7 +1580,7 @@ def _write_expression(graph, node, value, term_type, default_term_type, *, predi
         else:
             constant = rdflib.Literal(lexical_form, datatype=datatype, normalize=False)
     else:
-        constant = _iri(RDF_TYPE if predicate and value == 'a' else _resolve_iri(str(value), base))
+        constant = _iri(RDF_TYPE if predicate and value == 'a' else _resolve_iri(_scalar_text(value), base))
     graph.add((node, _iri(RML_CONSTANT), constant))
 
 
@@ -1833,7 +1841,7 @@ def _translate_rules(document, prefixes, mapping_dir):
     used_names = set()
 
     def rule_id(name):
-        local = _rule_name(str(name))
+        local = _rule_name(_scalar_text(name))
         if local in used_names:
             raise ValueError(f'Duplicate YARRRML rule name `{local}`.')
         used_names.add(local)
@@ -1846,7 +1854,7 @@ def _translate_rules(document, prefixes, mapping_dir):
     for name, value in root_sources.items():
         sources = _source_descriptions(value, f'`{name}`', named=True)
         if as_rml:
-            nodes = [rule_id(name if len(sources) == 1 else f'{name}_{i}') for i in range(len(sources))]
+            nodes = [rule_id(name if len(sources) == 1 else f'{_scalar_text(name)}_{i}') for i in range(len(sources))]
         else:
             # executed rules write the sources as blank nodes, as Morph-KGC 2.11.0 did, so that a source
             # never takes the IRI of a rule, and the sources of two YARRRML files never merge
@@ -1895,7 +1903,7 @@ def _translate_rules(document, prefixes, mapping_dir):
                 elif conditions:
                     subject['condition'] = conditions
                 index = len(rules[name])
-                iri = rule_id(name if len(sources or [None]) * len(subjects) == 1 else f'{name}_{index}')
+                iri = rule_id(name if len(sources or [None]) * len(subjects) == 1 else f'{_scalar_text(name)}_{index}')
                 rules[name].append({'iri': iri, 'source': source, 'subject': subject,
                                     'base': mapping.get('base', document.get('base')), 'graphs': graphs,
                                     'predicate_conditions': predicate_conditions})
@@ -2053,7 +2061,7 @@ def _translate_rules(document, prefixes, mapping_dir):
                     # the conditions of the predicate-object combination hold for the inverse triples too
                     inverse_conditions = _condition_items(po.get('condition'))
                 for index, (source, subject, base) in enumerate(targets):
-                    local_name = f'{name}_inverse_{inverse_index}'
+                    local_name = f'{_scalar_text(name)}_inverse_{inverse_index}'
                     iri = rule_id(local_name if len(targets) == 1 else f'{local_name}_{index}')
                     add_subject(iri, source, subject, base, mapping_rules[0]['graphs'], label)
                     pom = add_pom(iri, inverses, graphs, inverse_conditions, label, base)
