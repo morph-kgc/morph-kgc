@@ -35,6 +35,7 @@ from ...constants import (
     FNML_VALUE_SHORTCUT,       RML_VALUE_SHORTCUT,
     RML_RELATIVE_PATH_SOURCE_CLASS, RML_FILE_PATH_CLASS,
     RML_PATH, RML_ROOT, RML_CURRENT_WORKING_DIRECTORY, RML_MAPPING_DIRECTORY,
+    RML_ENCODING, RML_COMPRESSION, RML_NULL,
     RML_LEGACY_NAMESPACE, R2RML_NAMESPACE,
 )
 from ...utils import replace_predicates_in_graph
@@ -111,6 +112,11 @@ def uses_legacy_vocabulary(mapping_graph: rdflib.Graph) -> bool:
         any(str(c).startswith(namespaces) for c in mapping_graph.objects(predicate=rdflib.RDF.type, unique=True))
 
 
+# RML-IO options of a source description, which the logical source keeps
+# when the description is replaced by its path
+_SOURCE_OPTIONS = tuple(rdflib.URIRef(option) for option in (RML_ENCODING, RML_COMPRESSION, RML_NULL))
+
+
 def _resolve_relative_path_sources(mapping_graph: rdflib.Graph, file_path: str) -> rdflib.Graph:
     """
     Replace every RML-IO source description with an ``rml:path``
@@ -122,6 +128,9 @@ def _resolve_relative_path_sources(mapping_graph: rdflib.Graph, file_path: str) 
     - a literal: that directory.
 
     The logical source then has a path literal as ``rml:source``, as in RML 1.0.
+    The source options of the description (``rml:encoding``,
+    ``rml:compression``, ``rml:null``) are kept by moving them to the logical
+    source, where the mapping parser reads them.
     """
     rml_source = rdflib.URIRef(RML_SOURCE)
     rml_path = rdflib.URIRef(RML_PATH)
@@ -143,6 +152,9 @@ def _resolve_relative_path_sources(mapping_graph: rdflib.Graph, file_path: str) 
             resolved = os.path.join(str(root), str(path))
         mapping_graph.remove((logical_source, rml_source, source))
         mapping_graph.add((logical_source, rml_source, rdflib.Literal(resolved)))
+        for option in _SOURCE_OPTIONS:
+            for value in mapping_graph.objects(source, option):
+                mapping_graph.add((logical_source, option, value))
         # drop the description if no other logical source shares it
         if (None, rml_source, source) not in mapping_graph:
             for triple in list(mapping_graph.triples((source, None, None))):

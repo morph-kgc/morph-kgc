@@ -6,6 +6,8 @@ and partitioning of RML 1.2 mapping rules.
 __author__ = "Julián Arenas-Guerrero"
 __license__ = "Apache-2.0"
 
+import json
+
 from typing import Optional
 
 from collections import defaultdict
@@ -64,7 +66,7 @@ _RML_PARSING_QUERY = """
     prefix sd:  <https://w3id.org/okn/o/sd#>
 
     SELECT DISTINCT
-        ?triples_map_id ?triples_map_type
+        ?triples_map_id ?triples_map_type ?logical_source
         ?logical_source_type ?logical_source_value ?iterator ?reference_formulation
         ?subject_map_type ?subject_map_value ?subject_map ?subject_termtype
         ?predicate_map_type ?predicate_map_value
@@ -74,11 +76,11 @@ _RML_PARSING_QUERY = """
         ?graph_map_type ?graph_map_value
 
     WHERE {
-        ?triples_map_id rml:logicalSource ?_source ;
+        ?triples_map_id rml:logicalSource ?logical_source ;
                         a ?triples_map_type .
 
         OPTIONAL {
-            ?_source ?logical_source_type ?logical_source_value_raw .
+            ?logical_source ?logical_source_type ?logical_source_value_raw .
             OPTIONAL { ?logical_source_value_raw sd:name ?logical_source_in_memory_value . }
             BIND(
                 IF (
@@ -89,8 +91,8 @@ _RML_PARSING_QUERY = """
             )
             FILTER ( ?logical_source_type IN ( rml:source, rml:tableName, rml:query ) ) .
         }
-        OPTIONAL { ?_source rml:iterator ?iterator . }
-        OPTIONAL { ?_source rml:referenceFormulation ?reference_formulation . }
+        OPTIONAL { ?logical_source rml:iterator ?iterator . }
+        OPTIONAL { ?logical_source rml:referenceFormulation ?reference_formulation . }
 
     # Subject -----------------------------------------------------------------------
         ?triples_map_id rml:subjectMap ?subject_map .
@@ -504,6 +506,96 @@ def _parse_fnml_value_map(
     )
 
 
+##############################################################################
+# RML-IO source options
+##############################################################################
+
+_VALID_ENCODINGS = (RML_UTF8, RML_UTF16)
+_VALID_COMPRESSIONS = (
+    RML_COMPRESSION_NONE, RML_COMPRESSION_GZIP, RML_COMPRESSION_ZIP,
+    RML_COMPRESSION_TAR_XZ, RML_COMPRESSION_TAR_GZ,
+)
+
+
+def _get_single_source_option(mapping_graph, nodes, option, valid_values, triples_map_id) -> Optional[str]:
+    """The value of a single-valued source option (rml:encoding, rml:compression), checked."""
+    values = {str(v) for node in nodes for v in mapping_graph.objects(node, rdflib.URIRef(option))}
+    if not values:
+        return None
+    if len(values) > 1:
+        raise ValueError(
+            f'The logical source of triples map {triples_map_id} has several values for '
+            f'<{option}>: {sorted(values)}. Give exactly one.'
+        )
+    value = values.pop()
+    if value not in valid_values:
+        raise ValueError(
+            f'The logical source of triples map {triples_map_id} has the unsupported value '
+            f'{value!r} for <{option}>. Supported values: {", ".join(valid_values)}.'
+        )
+    return value
+
+
+def _get_logical_source_options(mapping_graph, logical_source_node, triples_map_id) -> dict[str, str]:
+    """
+    The RML-IO options of a logical source, as the LogicalSource fields they fill:
+
+    - ``rml:null``, ``rml:encoding`` and ``rml:compression`` of its source
+      description (``formats/rml.py`` moves them to the logical source when it
+      replaces a path description by its path; other descriptions keep them);
+    - the ``rml:namespace`` declarations of an ``rml:XPathReferenceFormulation``
+      given as a resource of its own: the source is then read as XPath.
+
+    Options that are absent are left out of the dict.
+    """
+    options: dict[str, str] = {}
+    if logical_source_node is None:
+        return options
+
+    nodes = [logical_source_node] + [
+        source for source in mapping_graph.objects(logical_source_node, rdflib.URIRef(RML_SOURCE))
+        if not isinstance(source, rdflib.Literal)
+    ]
+
+    null_values = {str(v) for node in nodes for v in mapping_graph.objects(node, rdflib.URIRef(RML_NULL))}
+    if null_values:
+        options['null_values'] = json.dumps(sorted(null_values))
+    encoding = _get_single_source_option(mapping_graph, nodes, RML_ENCODING, _VALID_ENCODINGS, triples_map_id)
+    if encoding:
+        options['encoding'] = encoding
+    compression = _get_single_source_option(
+        mapping_graph, nodes, RML_COMPRESSION, _VALID_COMPRESSIONS, triples_map_id)
+    if compression:
+        options['compression'] = compression
+
+    reference_formulation = mapping_graph.value(logical_source_node, rdflib.URIRef(RML_REFERENCE_FORMULATION))
+    if reference_formulation is not None and reference_formulation != rdflib.URIRef(RML_XPATH):
+        declarations = list(mapping_graph.objects(reference_formulation, rdflib.URIRef(RML_NAMESPACE_PROPERTY)))
+        is_xpath = (reference_formulation, rdflib.RDF.type,
+                    rdflib.URIRef(RML_XPATH_REFERENCE_FORMULATION_CLASS)) in mapping_graph
+        if is_xpath or declarations:
+            options['reference_formulation'] = RML_XPATH
+        namespaces: dict[str, str] = {}
+        for declaration in declarations:
+            prefix = mapping_graph.value(declaration, rdflib.URIRef(RML_NAMESPACE_PREFIX))
+            url = mapping_graph.value(declaration, rdflib.URIRef(RML_NAMESPACE_URL))
+            if prefix is None or url is None:
+                raise ValueError(
+                    f'An rml:namespace of the reference formulation of triples map {triples_map_id} '
+                    f'lacks rml:namespacePrefix or rml:namespaceURL.'
+                )
+            if namespaces.get(str(prefix), str(url)) != str(url):
+                raise ValueError(
+                    f'The reference formulation of triples map {triples_map_id} declares the namespace '
+                    f'prefix {str(prefix)!r} twice, with different URLs.'
+                )
+            namespaces[str(prefix)] = str(url)
+        if namespaces:
+            options['xpath_namespaces'] = json.dumps(namespaces, sort_keys=True)
+
+    return options
+
+
 def _graph_to_rml_mapping(
     mapping_graph: rdflib.Graph,
     section_name: str,
@@ -521,8 +613,14 @@ def _graph_to_rml_mapping(
 
     # ── RML rules ─────────────────────────────────────────────────────────
     rules: list[RMLRule] = []
+    source_options: dict = {}  # logical source node -> its RML-IO options
     for row in rml_qr.bindings:
         s = _str_row(row)
+        logical_source_node = row.get('logical_source')
+        if logical_source_node not in source_options:
+            source_options[logical_source_node] = _get_logical_source_options(
+                mapping_graph, logical_source_node, _req(s, 'triples_map_id'))
+        options = source_options[logical_source_node]
 
         rules.append(RMLRule(
             triples_map_id   = _req(s, 'triples_map_id'),
@@ -533,7 +631,11 @@ def _graph_to_rml_mapping(
                 value                      = _req(s, 'logical_source_value'),
                 config_section_name        = section_name,
                 iterator                   = s.get('iterator'),
-                reference_formulation    = s.get('reference_formulation'),
+                reference_formulation      = options.get('reference_formulation', s.get('reference_formulation')),
+                null_values                = options.get('null_values'),
+                encoding                   = options.get('encoding'),
+                compression                = options.get('compression'),
+                xpath_namespaces           = options.get('xpath_namespaces'),
             ),
             subject=TermMap(
                 map_type       = _req(s, 'subject_map_type'),
@@ -670,6 +772,17 @@ def _get_logical_source_identity(logical_source: LogicalSource) -> tuple:
         logical_source.value,
         logical_source.iterator,
         logical_source.reference_formulation,
+        *_get_logical_source_options_identity(logical_source),
+    )
+
+
+def _get_logical_source_options_identity(logical_source: LogicalSource) -> tuple:
+    """The RML-IO options of a logical source, which change the data read from it."""
+    return (
+        logical_source.null_values,
+        logical_source.encoding,
+        logical_source.compression,
+        logical_source.xpath_namespaces,
     )
 
 
@@ -908,6 +1021,9 @@ class MappingParser:
                     continue
                 if str(rule.logical_source.iterator) != str(parent.logical_source.iterator):
                     continue
+                if _get_logical_source_options_identity(rule.logical_source) != \
+                        _get_logical_source_options_identity(parent.logical_source):
+                    continue
 
                 jcs    = rule.object_.join_conditions
                 remove = all(jc.child_value == jc.parent_value and jc.child_type == jc.parent_type == RML_REFERENCE
@@ -990,7 +1106,8 @@ class MappingParser:
             files = [f for f in (rule.mapping_files or '').split('\n') if f]
             if not files or any(self.legacy_mapping_files.get(f, False) for f in files):
                 continue
-            candidates[(str(rule.logical_source.value), str(rule.logical_source.iterator))].append(rule)
+            candidates[(str(rule.logical_source.value), str(rule.logical_source.iterator),
+                        rule.logical_source.encoding, rule.logical_source.compression)].append(rule)
 
         # each JSON source is parsed once, and the values of each reference are
         # looked at on their own: read together, a record missing one reference

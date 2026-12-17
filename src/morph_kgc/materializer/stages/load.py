@@ -12,6 +12,8 @@ Public API
 load_data(config, rule, references, python_source=None) -> pd.DataFrame
 """
 
+import json
+
 import pandas as pd
 
 from ...constants import RDB, PGDB, ORACLE, FILE_SOURCE_TYPES, IN_MEMORY_TYPES
@@ -35,9 +37,21 @@ def _preprocess(data: pd.DataFrame, rule: RMLRule, references: set[str], config)
     # column holding a missing value into floats, writing 10 as '10.0'.
     data = data.astype(object).where(data.notna(), float('nan')).map(str)
     data = remove_null_values_from_dataframe(data, config, references)
+    data = _remove_source_null_values(data, rule, references)
     data = data.convert_dtypes(convert_boolean=False)
     data = data.astype(str)
     return data.drop_duplicates()
+
+
+def _remove_source_null_values(data: pd.DataFrame, rule: RMLRule, references: set[str]) -> pd.DataFrame:
+    """
+    Drop the rows where a reference has one of the ``rml:null`` values of the
+    source description (RML-IO), as the ``na_values`` of the configuration are.
+    """
+    null_values = rule.logical_source.null_values
+    if not null_values:
+        return data
+    return data.mask(data.isin(json.loads(null_values))).dropna(axis=0, how='any', subset=list(references))
 
 
 def load_data(
