@@ -1660,7 +1660,11 @@ def _conditioned_term(term, conditions, term_type, label='YARRRML mapping', posi
         if term.get('value') is None:
             raise ValueError(f'The condition of the {_POSITION_NAMES.get(position, position)} of {label} needs a '
                              f'term with a value, a blank node without a value cannot have one.')
-        any_true = {'parameter': GREL_ANY_TRUE, 'value': term['value']}
+        value = term['value']
+        if position == 'predicates' and value == 'a':
+            # the short form of rdf:type, as _write_expression writes it without a condition
+            value = RDF_TYPE
+        any_true = {'parameter': GREL_ANY_TRUE, 'value': value}
         if term_type in _IRI_TERM_TYPES:
             # the value map of the input generates the IRI, percent-encoding a template and resolving
             # a relative IRI against the base IRI, as the term map would without the condition
