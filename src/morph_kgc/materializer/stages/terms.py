@@ -78,7 +78,19 @@ def record_blank_nodes(records: pd.Series, key: str) -> pd.Series:
     return "_:_r" + key + "-" + records.astype(str)
 
 
+# The N-Triples ECHAR escapes of the control characters that the
+# literal_escaping_chars option may name, besides line feed and carriage return.
+_ECHAR_ESCAPES = {"\t": "\\t", "\b": "\\b", "\f": "\\f"}
+
+
 def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
+    """
+    The values of a literal escaped for N-Quads: the escapes every quoted
+    string needs, then those of the literal_escaping_chars option (#321), a
+    control character with an N-Triples escape (tab, backspace, form feed)
+    written as that escape and any other character preceded by an escaped
+    backslash.
+    """
     if datatype == XSD_BOOLEAN:
         series = series.str.lower()
     elif datatype == XSD_DATETIME:
@@ -94,14 +106,26 @@ def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
     )
     for char in config.literal_escaping_chars:
         if char not in ('"', "\n", "\\", "\r"):
-            esc = f"\\{char}" if char in ("\n", "\r", "\t", "\b", "\f") else f"\\\\{char}"
+            esc = _ECHAR_ESCAPES.get(char, f"\\\\{char}")
             series = series.str.replace(char, esc, regex=False)
     return series
 
 
-def _escape_literal_text(text: str, config) -> str:
-    """The constant part of a literal escaped as `_escape_literal` escapes values."""
-    return _escape_literal(pd.Series([text], dtype=object), "", config).iloc[0]
+def _escape_literal_text(text: str) -> str:
+    """
+    The constant part of a literal (an rml:constant, the fixed text of a
+    template) with the escapes every N-Quads quoted string needs: backslash,
+    line feed, carriage return and double quote. The literal_escaping_chars
+    option applies to data values only, as in 2.11.0, so that the text of the
+    mapping keeps its value.
+    """
+    return (
+        text
+        .replace("\\", "\\\\")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace('"', '\\"')
+    )
 
 
 # ── Core term materialisation ─────────────────────────────────────────────────
@@ -130,7 +154,7 @@ def _apply_template(
         if not is_reference:
             # the constant parts of a literal are escaped like its values, or a
             # '"' or '\\' in a constant gives an invalid N-Quads line
-            data[position] = data[position] + (_escape_literal_text(text, config) if literal else text)
+            data[position] = data[position] + (_escape_literal_text(text) if literal else text)
             continue
         data["_ref"] = data[columns_alias + text]
 
