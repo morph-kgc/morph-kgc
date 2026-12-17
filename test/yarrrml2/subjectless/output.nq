@@ -1,0 +1,4 @@
+_:p1 <http://example.com/firstName> "Alice" .
+_:p2 <http://example.com/firstName> "Bob" .
+_:t1 <http://example.com/type> "student" .
+_:t2 <http://example.com/type> "teacher" .

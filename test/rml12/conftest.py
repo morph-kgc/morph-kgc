@@ -15,6 +15,7 @@ comparison exact.
 import os
 import subprocess
 import sys
+import types
 
 import pytest
 
@@ -23,8 +24,12 @@ import morph_kgc
 
 @pytest.fixture
 def rml12():
-    """Expose the RML 1.2 helpers to every test case under ``test/rml12``."""
-    return sys.modules[__name__]
+    """
+    Expose the RML 1.2 helpers to every test case under ``test/rml12``. They are taken from the
+    globals of this module and not from ``sys.modules['conftest']``, which is the last conftest.py
+    that pytest imported, maybe the one of another suite (such as test/yarrrml2).
+    """
+    return types.SimpleNamespace(**{name: value for name, value in globals().items() if not name.startswith('_')})
 
 
 def case_dir(test_file):

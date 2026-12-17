@@ -1,0 +1,20 @@
+# the short keys of YARRRML (s, o, p, a...) are not applied to data, such as the prefixes s and o of
+# the XML namespaces of an inline source (PR #419)
+prefixes:
+  ex: http://example.com/
+authors:
+  - name: Jane Doe
+    email: jane@example.com
+mappings:
+  person:
+    sources:
+      - access: people.xml
+        referenceFormulation: xpath
+        iterator: /s:people/s:person
+        namespaces:
+          s: http://example.org/schema/
+          o: http://example.org/other/
+    s: ex:person/$(s:id)
+    po:
+      - p: ex:name
+        o: $(o:name)

@@ -1,0 +1,3 @@
+<http://example.com/nulls/1> <http://example.com/name> "Alice" .
+<http://example.com/utf16/1> <http://example.com/name> "Zoë" .
+<http://example.com/gzip/1> <http://example.com/name> "Gz" .

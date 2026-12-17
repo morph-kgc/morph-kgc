@@ -1,0 +1,24 @@
+# older `equal` join conditions on the YARRRML 2 translator, as Morph-KGC 2.11.0 read them (PR #419)
+prefixes:
+  ex: http://example.com/
+sources:
+  people: people.csv~csv
+  projects: [projects.csv~csv]
+mappings:
+  person:
+    sources: people
+    s: ex:person/$(id)
+    po:
+      - p: ex:worksOn
+        o:
+          mapping: project
+          condition:
+            function: equal
+            parameters:
+              - [str1, $(pid)]
+              - [str2, $(pid)]
+  project:
+    sources: projects
+    s: ex:project/$(pid)
+    po:
+      - [ex:title, $(title)]

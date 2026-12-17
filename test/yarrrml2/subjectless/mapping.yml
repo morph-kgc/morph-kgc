@@ -1,0 +1,13 @@
+# a mapping without subjects gives a fresh blank node for every record (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: people.csv~csv
+    po:
+      - [ex:firstName, $(firstname)]
+  nullSubject:
+    sources: people.csv~csv
+    s: null
+    po:
+      - [ex:type, $(type)]

@@ -1,0 +1,9 @@
+# a DuckDB query over a file, without db_url, as in Morph-KGC 2.11.0 (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  duckdb:
+    sources:
+      query: SELECT id, upper(name) AS name FROM 'test/yarrrml2/database_sources/people.csv'
+    s: ex:duckdb/$(id)
+    po: [[ex:name, $(name)]]

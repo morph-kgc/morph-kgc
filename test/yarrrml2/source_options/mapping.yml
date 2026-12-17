@@ -1,0 +1,28 @@
+# the RML-IO options of a source: nullValues, encoding and compression (PR #419)
+prefixes:
+  ex: http://example.com/
+sources:
+  nulls:
+    access: nulls.csv
+    nullValues: [NA, null]
+  utf16:
+    access: utf16.csv
+    referenceFormulation: csv
+    encoding: UTF-16
+  gzip:
+    access: people.csv.gz
+    referenceFormulation: csv
+    compression: gzip
+mappings:
+  nullValues:
+    sources: nulls
+    s: ex:nulls/$(id)
+    po: [[ex:name, $(name)]]
+  encoding:
+    sources: utf16
+    s: ex:utf16/$(id)
+    po: [[ex:name, $(name)]]
+  compression:
+    sources: gzip
+    s: ex:gzip/$(id)
+    po: [[ex:name, $(name)]]

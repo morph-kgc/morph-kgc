@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<s:people xmlns:s="http://example.org/schema/" xmlns:o="http://example.org/other/">
+  <s:person><s:id>1</s:id><o:name>Alice</o:name></s:person>
+  <s:person><s:id>2</s:id><o:name>Bob</o:name></s:person>
+</s:people>

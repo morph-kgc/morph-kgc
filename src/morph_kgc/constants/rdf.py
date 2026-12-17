@@ -20,3 +20,11 @@ FOAF_PERSON       = f"{FOAF_NAMESPACE}Person"
 FOAF_MBOX         = f"{FOAF_NAMESPACE}mbox"
 FOAF_HOMEPAGE     = f"{FOAF_NAMESPACE}homepage"
 RDFS_LABEL        = f"{RDFS_NAMESPACE}label"
+
+# ── CSVW (YARRRML CSV sources with another delimiter) ────────────────────────
+CSVW_NAMESPACE     = "http://www.w3.org/ns/csvw#"
+CSVW_TABLE         = f"{CSVW_NAMESPACE}Table"
+CSVW_URL           = f"{CSVW_NAMESPACE}url"
+CSVW_DIALECT       = f"{CSVW_NAMESPACE}dialect"
+CSVW_DIALECT_CLASS = f"{CSVW_NAMESPACE}Dialect"
+CSVW_DELIMITER     = f"{CSVW_NAMESPACE}delimiter"

@@ -1,0 +1,4 @@
+<http://example.com/mappingFolder/mapping> <http://example.com/p> <http://example.com/o> .
+<http://example.com/workingDirectory/cwd> <http://example.com/p> <http://example.com/o> .
+<http://example.com/rootMapping/cwd> <http://example.com/p> <http://example.com/o> .
+<http://example.com/rootCwd/mapping> <http://example.com/p> <http://example.com/o> .

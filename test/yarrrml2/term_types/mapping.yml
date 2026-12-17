@@ -1,0 +1,17 @@
+# term types of subjects, objects and graphs (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  blank:
+    sources: data.csv~csv
+    s: person_$(id)~blank
+    po:
+      - [ex:knows, friend_$(friend)~blanknode]
+      - p: ex:uri
+        o: {value: "ex:$(friend)", type: uri}
+  graphs:
+    sources: data.csv~csv
+    s: ex:graphs/$(id)
+    g: [ex:graph/$(g), defaultGraph]
+    po:
+      - [ex:p, ex:o]

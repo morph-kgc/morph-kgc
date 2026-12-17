@@ -1,0 +1,70 @@
+# database sources and queries are translated as in Morph-KGC 2.11.0 (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  # a table, as examples/rdb/mapping.rdb.yml writes it, with an older `equal` join
+  table:
+    sources:
+      table: people
+      queryFormulation: sql2008
+    s: ex:table/$(id)
+    po:
+      - [ex:name, $(name)]
+      - p: ex:knows
+        o:
+          - mapping: table
+            condition:
+              function: equal
+              parameters:
+                - [str1, $(knows)]
+                - [str2, $(id)]
+  # a query, as the bootstrapping generator writes it
+  query:
+    sources: [{query: "SELECT id, name FROM people"}]
+    s: ex:query/$(id)
+    po: [[ex:name, $(name)]]
+  # a query next to an access
+  access_query:
+    sources:
+      access: resource.db
+      query: SELECT id, name FROM people
+      referenceFormulation: sql2008
+    s: ex:access_query/$(id)
+    po: [[ex:name, $(name)]]
+  # a database as YARRRML 2 writes it: the query is the iterator
+  spec_query:
+    sources:
+      access: jdbc:sqlite:resource.db
+      type: mysql
+      credentials:
+        username: reader
+        password: <password>
+      iterator: SELECT id, name FROM people
+      referenceFormulation: sql2008query
+    s: ex:spec_query/$(id)
+    po: [[ex:name, $(name)]]
+  spec_table:
+    sources:
+      access: jdbc:sqlite:resource.db
+      type: mysql
+      iterator: people
+      referenceFormulation: sql2008table
+    s: ex:spec_table/$(id)
+    po: [[ex:name, $(name)]]
+  # a composite foreign key, as the bootstrapping generator writes it
+  assignment:
+    sources: [{query: SELECT * FROM assignments}]
+    s: ex:assignment/$(aid)
+    po:
+      - p: ex:project
+        o:
+          - mapping: project
+            condition:
+              - function: equal
+                parameters: [[str1, $(pid), s], [str2, $(pid), o]]
+              - function: equal
+                parameters: [[str1, $(cc), s], [str2, $(cc), o]]
+  project:
+    sources: [{query: SELECT * FROM projects}]
+    s: ex:project/$(pid)-$(cc)
+    po: [[ex:title, $(title)]]

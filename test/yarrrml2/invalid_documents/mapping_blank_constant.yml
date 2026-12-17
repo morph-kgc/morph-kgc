@@ -1,0 +1,6 @@
+# invalid: a blank node with a constant value
+mappings:
+  person:
+    sources: data.csv~csv
+    s: {value: abc, type: blank}
+    po: [[http://example.com/p, $(id)]]

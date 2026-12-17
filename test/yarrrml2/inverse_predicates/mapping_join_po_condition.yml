@@ -1,0 +1,18 @@
+# a condition on the predicate-object combination with inverse predicates and an object that refers to
+# another mapping is an error
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    po:
+      - p: ex:worksOn
+        i: ex:hasMember
+        condition: [$(name), Alice]
+        o:
+          mapping: project
+          condition: [$(pid), $(pid)]
+  project:
+    sources: projects.csv~csv
+    s: ex:project/$(pid)

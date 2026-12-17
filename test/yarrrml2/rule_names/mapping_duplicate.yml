@@ -1,0 +1,8 @@
+# a mapping person_0 next to a mapping person with two sources is an error
+mappings:
+  person:
+    sources: [a.csv~csv, b.csv~csv]
+    s: http://example.com/$(id)
+  person_0:
+    sources: a.csv~csv
+    s: http://example.com/$(id)
