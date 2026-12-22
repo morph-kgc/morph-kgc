@@ -11,7 +11,7 @@ the result into a new column named after the execution id.
 
 Public API
 ----------
-execute_fnml(data, execution, config, in_recursion=False) -> pd.DataFrame
+execute_fnml(data, execution, config, in_recursion=False, columns_alias="") -> pd.DataFrame
 """
 
 import pandas as pd
@@ -31,10 +31,12 @@ def execute_fnml(
     execution: FNMLExecution,
     config=None,
     in_recursion: bool = False,
+    columns_alias: str = "",
 ) -> pd.DataFrame:
     """
     Execute *execution* against *data* rows and write the result into
-    ``data[execution.execution_id]``.
+    ``data[execution.execution_id]``. The source columns the function reads are
+    prefixed by *columns_alias* in *data*, e.g. "parent_" after a join.
     """
 
     registered = FunctionRegistry.get(execution.function_iri, config)
@@ -59,9 +61,10 @@ def execute_fnml(
                 nested,
                 config,
                 in_recursion=True,
+                columns_alias=columns_alias,
             )
 
-    params   = resolve_params(data, execution, config, registered.parameters)
+    params   = resolve_params(data, execution, config, registered.parameters, columns_alias)
     function = registered.function
 
     # The shared context of a stateful function is read once per execution and

@@ -1,0 +1,40 @@
+@prefix ex: <http://example.com/> .
+@prefix fn: <http://example.com/function/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+@prefix rml: <http://w3id.org/rml/> .
+
+@base <http://example.com/base/> .
+
+<#Collection> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source "test/issues/issue_388/clusters.csv" ;
+        rml:referenceFormulation rml:CSV
+    ] ;
+    rml:subjectMap [
+        rml:termType rml:IRI ;
+        rml:functionExecution [
+            rml:function fn:concat ;
+            rml:input
+                [ rml:parameter fn:prefix ; rml:inputValueMap [ rml:constant "http://example.com/collection/" ] ] ,
+                [ rml:parameter fn:name ; rml:inputValueMap [
+                    rml:functionExecution [
+                        rml:function grel:toUpperCase ;
+                        rml:input [ rml:parameter grel:valueParameter ; rml:inputValueMap [ rml:reference "collection" ] ]
+                    ]
+                ] ]
+        ]
+    ] .
+
+<#Scan> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source "test/issues/issue_388/scans.csv" ;
+        rml:referenceFormulation rml:CSV
+    ] ;
+    rml:subjectMap [ rml:template "http://example.com/scan/{scan}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:collection ;
+        rml:objectMap [
+            rml:parentTriplesMap <#Collection> ;
+            rml:joinCondition [ rml:child "cluster" ; rml:parent "cluster" ]
+        ]
+    ] .

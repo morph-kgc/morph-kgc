@@ -171,6 +171,7 @@ def _apply_fnml(
     position: str,
     termtype: str = RML_LITERAL,
     datatype: str = "",
+    columns_alias: str = "",
 ) -> pd.DataFrame:
     """
     Write serialised RDF term into data[position] for FNML execution maps.
@@ -182,7 +183,7 @@ def _apply_fnml(
     if execution is None:
         raise KeyError(f'Function execution {fnml_execution!r} not found in the mapping.')
 
-    data = execute_fnml(data, execution, config)
+    data = execute_fnml(data, execution, config, columns_alias=columns_alias)
     data[fnml_execution] = data[fnml_execution].astype(str)
 
     t = termtype.strip()
@@ -228,7 +229,7 @@ def _write_term(
     elif tm.map_type == RML_EXECUTION:
         return _apply_fnml(
             data, tm.map_value, rml_mapping, config, position,
-            termtype=termtype, datatype=datatype,
+            termtype=termtype, datatype=datatype, columns_alias=columns_alias,
         )
     return data
 
