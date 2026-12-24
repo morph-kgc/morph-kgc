@@ -92,13 +92,12 @@ def _expand_template(
 ) -> list:
     """Resolve an rml:template against *data* rows, return list of strings."""
     result = pd.Series([""] * len(data), index=data.index)
-    for ref in references:
-        parts  = template.split("{" + ref + "}")
-        values = data[columns_alias + ref].astype(str)
-        result = result + parts[0] + (_iri_safe(values, config) if iri else values)
-        template = ("{" + ref + "}").join(parts[1:])
-    if template:
-        result = result + template
+    for text, is_reference in parse_template(template):
+        if is_reference:
+            values = data[columns_alias + text].astype(str)
+            result = result + (_iri_safe(values, config) if iri else values)
+        else:
+            result = result + text
     return list(result)
 
 
@@ -117,7 +116,8 @@ def _resolve_value_binding(
             values = pd.Series([vb.map_value] * len(data), index=data.index, dtype=object)
         elif vb.map_type == RML_TEMPLATE:
             values = pd.Series(
-                _expand_template(data, vb.map_value, iri=True, config=config, columns_alias=columns_alias),
+                _expand_template(data, vb.map_value, iri=vb.term_type == RML_IRI, config=config,
+                                 columns_alias=columns_alias),
                 index=data.index, dtype=object,
             )
         else:

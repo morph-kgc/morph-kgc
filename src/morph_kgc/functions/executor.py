@@ -12,6 +12,22 @@ the result into a new column named after the execution id.
 Public API
 ----------
 execute_fnml(data, execution, config, in_recursion=False, columns_alias="") -> pd.DataFrame
+
+The references of the execution, nested ones included, are read from the
+columns *columns_alias* + reference (see param_resolver): "parent_" for the
+subject map of the parent of a referencing object map with a join condition.
+
+Results
+-------
+The result written for a row is the output the execution selects (rml:return,
+the first declared output without it) of what the function returned, see
+:meth:`RegisteredFunction.output_position`. A boolean is written as its
+xsd:boolean lexical form, "true" or "false", the form the GREL boolean
+functions return, so that it reads the same as the condition of another
+function (grel:controls_if, rml-fn:IF) and as a literal. Only a Python
+bool (or NumPy bool), on its own or as an item of a list result, is written
+so; any other value keeps its form: the integers 0 and 1, and strings such as
+"True" (2.11.0 wrote a bool "True" or "False").
 """
 
 import numpy as np

@@ -1,5 +1,6 @@
 @prefix rml: <http://w3id.org/rml/> .
 @prefix ex: <http://example.com/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
 
 # RML-Core: the values of the references of a template of an rml:UnsafeIRI
 # (or rml:UnsafeURI, its synonym) term map are not percent-encoded, in every
@@ -34,4 +35,19 @@
     [
       rml:predicate ex:same ;
       rml:objectMap [ rml:template "http://example.com/o/{v}" ; rml:termType rml:UnsafeIRI ]
+    ] ,
+    # as the input of a function
+    [
+      rml:predicate ex:function ;
+      rml:objectMap [
+          rml:termType rml:UnsafeIRI ;
+          rml:functionExecution [
+              rml:function grel:controls_if ;
+              rml:input [ rml:parameter grel:bool_b ; rml:inputValue "true" ] ,
+                [
+                  rml:parameter grel:any_true ;
+                  rml:inputValueMap [ rml:template "http://example.com/f/{path}" ; rml:termType rml:UnsafeIRI ]
+                ]
+            ]
+        ]
     ] .
