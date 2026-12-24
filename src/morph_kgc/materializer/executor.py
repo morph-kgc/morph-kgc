@@ -29,13 +29,13 @@ without importing concrete classes::
 
 import asyncio
 import logging
-import multiprocessing as mp
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Protocol, runtime_checkable
 
 from ..constants import LOGGING_NAMESPACE
 from ..mapping.model import RMLRule, RMLMapping
+from ..utils import multiprocessing_context
 
 LOGGER = logging.getLogger(LOGGING_NAMESPACE)
 
@@ -134,7 +134,7 @@ class MultiprocessExecutor:
             for group in groups
         ]
 
-        with mp.Pool(self.n_processes) as pool:
+        with multiprocessing_context().Pool(self.n_processes) as pool:
             # The workers the pool started with (it swaps a dead worker for a
             # new one in pool._pool): none of them exits while the pool is
             # open, so one that has an exit code died.
