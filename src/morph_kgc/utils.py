@@ -236,9 +236,7 @@ def normalize_oracle_identifier_casing(dataframe, references):
     identifier_normalization_dict = dict(zip(lowercase_references, references))
 
     # rename those columns matching lowercase references
-    dataframe.rename(columns=identifier_normalization_dict, inplace=True)
-
-    return dataframe
+    return dataframe.rename(columns=identifier_normalization_dict)
 
 
 def remove_null_values_from_dataframe(data, config, references, column=None):
