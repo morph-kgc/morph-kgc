@@ -1,0 +1,4 @@
+_:ann <http://ex/name> "Ann" .
+_:bob <http://ex/name> "Bob" .
+<http://ex/c/1> <http://ex/rel> _:ann .
+<http://ex/c/2> <http://ex/rel> _:bob .

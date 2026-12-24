@@ -1,0 +1,13 @@
+# a CSV source with another delimiter is a CSVW table in the RML of YARRRML 2 (PR #419)
+prefixes:
+  ex: http://example.com/
+sources:
+  people:
+    access: people_multi.csv.gz
+    referenceFormulation: csv
+    delimiter: "||"
+mappings:
+  person:
+    sources: people
+    s: ex:person/$(id)
+    po: [[ex:name, $(name)]]

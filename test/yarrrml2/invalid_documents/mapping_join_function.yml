@@ -1,0 +1,12 @@
+# invalid: a join condition that is a function
+mappings:
+  person:
+    sources: data.csv~csv
+    s: http://example.com/$(id)
+    po:
+      - p: http://example.com/knows
+        o:
+          mapping: person
+          condition:
+            function: notEquals
+            parameters: [[param, $(id)], [compared, x]]

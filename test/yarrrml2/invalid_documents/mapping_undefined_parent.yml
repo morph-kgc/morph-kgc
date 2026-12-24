@@ -1,0 +1,10 @@
+# invalid: an object that refers to a mapping that is not defined
+mappings:
+  person:
+    sources: data.csv~csv
+    s: http://example.com/$(id)
+    po:
+      - p: http://example.com/knows
+        o:
+          mapping: nobody
+          condition: [$(id), $(id)]

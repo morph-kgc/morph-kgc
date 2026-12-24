@@ -1,0 +1,27 @@
+# objects without a type keep the default of Morph-KGC 2.11.0 (maintainer decision for PR #419):
+# a template or an IRI-looking constant is an IRI, the rest is a literal
+prefixes:
+  ex: http://example.com/
+  grel: http://users.ugent.be/~bjdmeest/function/grel.ttl#
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    po:
+      - [ex:template, ex:page/$(page)]
+      - [ex:prefixedConstant, ex:Thing]
+      - [ex:writtenOutConstant, http://other.example.org/x]
+      - [ex:literalConstant, some text]
+      - [ex:colonConstant, "note: not an IRI"]
+      - [ex:reference, $(name)]
+      - [ex:templateWithLanguage, ex:page/$(page), en~lang]
+      - [ex:number, $(num), xsd:integer]
+      - [ex:forcedLiteral, ex:page/$(page)~literal]
+      - [ex:forcedIri, $(homepage)~iri]
+      - [a, ex:$(type)]
+      - [a, $(typeiri)]
+      - p: ex:function
+        o:
+          function: grel:toUpperCase
+          parameters:
+            - [grel:valueParameter, $(name)]

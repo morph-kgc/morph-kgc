@@ -1,0 +1,2 @@
+<http://example.org/~john/1> <http://example.org/~john/p> <http://example.org/~john/o> .
+<http://example.org/~john/1> <http://example.com/escaped> "a$(id)" .

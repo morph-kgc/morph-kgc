@@ -1,0 +1,5 @@
+# invalid: a source that is not defined
+mappings:
+  person:
+    sources: people
+    s: http://example.com/$(id)

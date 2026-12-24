@@ -1,0 +1,11 @@
+# a graph that is a blank node
+prefixes:
+  ex: http://example.com/
+mappings:
+  blankGraph:
+    sources: data.csv~csv
+    s: ex:blankGraph/$(id)
+    po:
+      - p: ex:p
+        o: ex:o
+        g: graph_$(g)~blank

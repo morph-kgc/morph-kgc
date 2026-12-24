@@ -1,0 +1,35 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix rml-fn: <http://w3id.org/rml/fn/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+@prefix ex: <http://example.org/> .
+
+# rml-fn:isNull and rml-fn:isNotNull see the missing values of the references
+# they alone read (a JSON null, an absent field, an empty string or an empty CSV
+# cell with the default na_values), directly or nested in a condition. Any other
+# use of the reference still drops the records where it is missing (ex:nick).
+<#JSON> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/rml-fnml/rml-fn/rml_fn_is_null_missing/people.json" ;
+      rml:referenceFormulation rml:JSONPath ; rml:iterator "$[*]" ] ;
+  rml:subjectMap [ rml:template "http://example.org/json/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:isNull ;
+      rml:objectMap [ rml:functionExecution [ rml:function rml-fn:isNull ;
+          rml:input [ rml:parameter rml-fn:param ; rml:inputValueMap [ rml:reference "nick" ] ] ] ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:isNotNull ;
+      rml:objectMap [ rml:functionExecution [ rml:function rml-fn:isNotNull ;
+          rml:input [ rml:parameter rml-fn:param ; rml:inputValueMap [ rml:reference "nick" ] ] ] ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:noNick ;
+      rml:objectMap [ rml:functionExecution [ rml:function grel:controls_if ;
+          rml:input [ rml:parameter grel:bool_b ; rml:inputValueMap [ rml:functionExecution [
+                        rml:function rml-fn:isNull ;
+                        rml:input [ rml:parameter rml-fn:param ; rml:inputValueMap [ rml:reference "nick" ] ] ] ] ] ,
+                    [ rml:parameter grel:any_true ; rml:inputValueMap [ rml:reference "name" ] ] ] ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:nick ; rml:objectMap [ rml:reference "nick" ] ] .
+
+<#CSV> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/rml-fnml/rml-fn/rml_fn_is_null_missing/people.csv" ;
+      rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://example.org/csv/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:isNull ;
+      rml:objectMap [ rml:functionExecution [ rml:function rml-fn:isNull ;
+          rml:input [ rml:parameter rml-fn:param ; rml:inputValueMap [ rml:reference "nick" ] ] ] ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:nick ; rml:objectMap [ rml:reference "nick" ] ] .

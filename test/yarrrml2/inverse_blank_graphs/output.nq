@@ -1,0 +1,4 @@
+<http://example.com/person/1> <http://example.com/memberOf> <http://example.com/team/a> _:a .
+<http://example.com/person/2> <http://example.com/memberOf> <http://example.com/team/b> _:b .
+<http://example.com/team/a> <http://example.com/hasMember> <http://example.com/person/1> _:a .
+<http://example.com/team/b> <http://example.com/hasMember> <http://example.com/person/2> _:b .

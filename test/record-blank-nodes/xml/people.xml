@@ -1,0 +1,7 @@
+<people>
+  <person id="1"><name>Ann</name></person>
+  <person><name>Bob</name></person>
+  <person id="1"><name>Ann</name></person>
+  <person/>
+  <person id="4"><name>A</name><name>B</name></person>
+</people>

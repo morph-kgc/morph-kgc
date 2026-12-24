@@ -1,0 +1,9 @@
+# the keys of a document for the older translator (nested source list) are checked as well
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: [[test/yarrrml2/unknown_keys/people.csv~csv]]
+    s: ex:$(id)
+    pos: [[ex:misspelled, y]]
+    po: [[ex:name, $(name)]]

@@ -1,0 +1,10 @@
+# a backslash that is not an escape is kept in constants and in the constant strings of templates
+prefixes:
+  ex: http://example.com/
+mappings:
+  backslashes:
+    sources: data.csv~csv
+    s: ex:s/$(id)
+    po:
+      - [ex:constant, 'a\(b\)\\c\:d\o/']
+      - [ex:template, 'x\(-$(c\:d)-\)\\', en~lang]

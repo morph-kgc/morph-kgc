@@ -1,0 +1,17 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# one predicate-object map with a referencing object map and two other object maps
+<#Person> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/mixed-object-maps/people.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap [ rml:template "http://example.com/person/{ID}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:k ;
+        rml:objectMap [ rml:parentTriplesMap <#Project> ; rml:joinCondition [ rml:child "ID" ; rml:parent "ID" ] ] ,
+                      [ rml:constant ex:lit ] ,
+                      [ rml:reference "name" ]
+    ] .
+
+<#Project> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/mixed-object-maps/projects.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap [ rml:template "http://example.com/project/{ID}" ] .

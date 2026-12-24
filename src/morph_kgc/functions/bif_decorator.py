@@ -65,6 +65,25 @@ all the rows rather than one per row::
 A parameter may declare several IRIs (a tuple), in which case the mapping may
 bind the argument through any of them.
 
+Outputs
+-------
+``outputs`` declares the IRIs of the fno:Output of a function, in the order of
+its FnO description (``fno:returns``). A mapping selects one of them with
+``rml:return`` (or ``rml:returnMap``) on the function-valued term map, and gets
+the first one without it. A function with several outputs returns a dict from
+output IRI to value, or a tuple of its values in declaration order::
+
+    @bif(fun_id="http://w3id.org/rml/fn/parseURL",
+         outputs=(PROTOCOL_OUTPUT, DOMAIN_OUTPUT, PATH_OUTPUT),
+         url="http://w3id.org/rml/fn/input")
+    def parse_url(url):
+        return {PROTOCOL_OUTPUT: ..., DOMAIN_OUTPUT: ..., PATH_OUTPUT: ...}
+
+A function declaring no output has a single, unnamed one, which any
+``rml:return`` selects, so that the mappings naming an output of the GREL
+descriptions (``grel:stringOut``) keep working. ``outputs`` is therefore no name
+for a parameter either.
+
 Outcomes
 --------
 A stateful function declaring ``outcomes_parameter='outcomes'`` is also handed,
@@ -91,12 +110,20 @@ def _register(
     context_parameter: str,
     vectorized: bool = False,
     outcomes_parameter: str | None = None,
+    outputs: tuple[str, ...] | str = (),
 ) -> None:
     """Add one function entry to *registry*, validating the declaration."""
     if not isinstance(vectorized, bool):
         raise TypeError(
             f"Function '{fun_id}' gives 'vectorized' the value {vectorized!r}: it "
             "must be True or False, and no parameter may be named 'vectorized'."
+        )
+    if isinstance(outputs, str):
+        outputs = (outputs,)
+    if not isinstance(outputs, (tuple, list)) or not all(isinstance(o, str) for o in outputs):
+        raise TypeError(
+            f"Function '{fun_id}' gives 'outputs' the value {outputs!r}: it must be "
+            "a tuple of output IRIs, and no parameter may be named 'outputs'."
         )
     if initializer is not None:
         if not callable(initializer):
@@ -126,13 +153,14 @@ def _register(
         "context_parameter": context_parameter,
         "vectorized": vectorized,
         "outcomes_parameter": outcomes_parameter,
+        "outputs": tuple(outputs),
     }
 
 
 def make_decorator(registry: dict) -> Callable:
     """Build a stateless-function decorator that registers into *registry*."""
 
-    def decorator(fun_id, vectorized=False, **params):
+    def decorator(fun_id, vectorized=False, outputs=(), **params):
         def wrapper(funct):
             _register(
                 registry,
@@ -142,6 +170,7 @@ def make_decorator(registry: dict) -> Callable:
                 initializer=None,
                 context_parameter=DEFAULT_CONTEXT_PARAMETER,
                 vectorized=vectorized,
+                outputs=outputs,
             )
             return funct
         return wrapper
@@ -158,6 +187,7 @@ def make_stateful_decorator(registry: dict) -> Callable:
         context_parameter=DEFAULT_CONTEXT_PARAMETER,
         vectorized=False,
         outcomes_parameter=None,
+        outputs=(),
         **params,
     ):
         def wrapper(funct):
@@ -170,6 +200,7 @@ def make_stateful_decorator(registry: dict) -> Callable:
                 context_parameter=context_parameter,
                 vectorized=vectorized,
                 outcomes_parameter=outcomes_parameter,
+                outputs=outputs,
             )
             return funct
         return wrapper

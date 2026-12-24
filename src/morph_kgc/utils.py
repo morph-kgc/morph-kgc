@@ -15,7 +15,7 @@ import time
 import multiprocessing as mp
 
 from itertools import product
-from .constants import AUXILIAR_UNIQUE_REPLACING_STRING, LOGGING_NAMESPACE
+from .constants import LOGGING_NAMESPACE
 
 LOGGER = logging.getLogger(LOGGING_NAMESPACE)
 
@@ -87,21 +87,74 @@ def get_rml_rule(rml_df, triples_map_id):
     return rml_rule
 
 
+def parse_template(template):
+    """
+    The parts of an rml:template, in order, as (text, is_reference) pairs, with
+    the escapes of RML-Core resolved: curly braces that do not enclose a
+    reference, and those within a reference, are escaped with a backslash
+    (\\{, \\}), and a backslash is escaped with another one (\\\\). Any other
+    backslash is kept as it is. Consecutive constant characters form one part.
+
+    An empty pair of braces, '{}', encloses no reference: it is kept as the
+    constant text '{}', as 2.11.0 wrote it, and so are an unclosed brace and
+    the text after it.
+    """
+    return _scan_template(template)[0]
+
+
+def is_valid_template(template):
+    """
+    Whether *template* has a pair of unescaped curly braces: a reference, or an
+    empty pair '{}' (constant text, see parse_template).
+    """
+    parts, empty_pair = _scan_template(template)
+    return empty_pair or any(is_reference for _, is_reference in parts)
+
+
+def _scan_template(template):
+    """The parts of *template* (see parse_template), and whether it has an empty pair of braces."""
+    parts = []
+    text = []
+    # the constant text before the opening brace of the reference being read
+    before = []
+    in_reference = False
+    empty_pair = False
+    i = 0
+    while i < len(template):
+        character = template[i]
+        if character == '\\' and i + 1 < len(template) and template[i + 1] in '{}\\':
+            text.append(template[i + 1])
+            i += 2
+            continue
+        if character == '{' and not in_reference:
+            before, text, in_reference = text, [], True
+        elif character == '}' and in_reference:
+            if text:
+                if before:
+                    parts.append((''.join(before), False))
+                parts.append((''.join(text), True))
+                text = []
+            else:
+                text = before + ['{', '}']
+                empty_pair = True
+            before, in_reference = [], False
+        else:
+            text.append(character)
+        i += 1
+    if in_reference:
+        # an unclosed brace is not a reference: its text is kept as constant
+        text = before + ['{'] + text
+    if text:
+        parts.append((''.join(text), False))
+    return parts, empty_pair
+
+
 def get_references_in_template(template):
     """
-    Retrieves all reference identifiers in a template-valued term map. References are returned in order of appearance
+    Retrieves all reference identifiers in a template-valued term map, in order of appearance, with their escapes
+    resolved (see parse_template).
     """
-
-    # Curly braces that do not enclose column names MUST be escaped by a backslash character (“\”).
-    # This also applies to curly braces within column names.
-    template = template.replace('\\{', AUXILIAR_UNIQUE_REPLACING_STRING).replace('\\}',
-                                                                                 AUXILIAR_UNIQUE_REPLACING_STRING)
-    references = re.findall('\\{([^}]+)', template)
-    references = [
-        reference.replace(AUXILIAR_UNIQUE_REPLACING_STRING, '\\{').replace(AUXILIAR_UNIQUE_REPLACING_STRING, '\\}') for
-        reference in references]
-
-    return references
+    return [text for text, is_reference in parse_template(template) if is_reference]
 
 
 def prepare_output_files(config, rml_mapping):

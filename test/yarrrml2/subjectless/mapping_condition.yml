@@ -1,0 +1,9 @@
+# a condition on a mapping without subjects holds for its predicates
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: people.csv~csv
+    condition: [$(type), student]
+    po:
+      - [ex:firstName, $(firstname)]

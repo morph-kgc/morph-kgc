@@ -1,0 +1,12 @@
+
+@prefix rml: <http://w3id.org/rml/> .
+@prefix rr: <http://www.w3.org/ns/r2rml#> .
+@prefix ql: <http://semweb.mmlab.be/ns/ql#> .
+@prefix legacy: <http://semweb.mmlab.be/ns/rml#> .
+@prefix ex: <http://example.com/> .
+ex:Valid a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/invalid-triples-maps/people.csv" ;
+  rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://example.com/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ;
+  rml:objectMap [ rml:reference "name" ] ] .

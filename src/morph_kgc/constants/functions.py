@@ -22,6 +22,43 @@ written against the GREL vocabulary keep working.
 MORPH_FUNCTION_NAMESPACE       = "urn:morph:function:"
 MORPH_RECONCILIATION_NAMESPACE = "urn:morph:function:reconciliation:"
 GREL_NAMESPACE                 = "http://users.ugent.be/~bjdmeest/function/grel.ttl#"
+RML_FN_NAMESPACE               = "http://w3id.org/rml/fn/"
+
+# ── RML-FNML functions (http://w3id.org/rml/fn/, prefix rml-fn) ──────────────
+# The built-in functions of RML-FNML and the other functions its examples use,
+# as described at https://kg-construct.github.io/rml-fnml/functions/rml-fn.ttl
+RML_FN_IS_NULL           = f"{RML_FN_NAMESPACE}isNull"
+RML_FN_IS_NOT_NULL       = f"{RML_FN_NAMESPACE}isNotNull"
+RML_FN_EQUALS            = f"{RML_FN_NAMESPACE}equals"
+RML_FN_NOT_EQUALS        = f"{RML_FN_NAMESPACE}notEquals"
+RML_FN_IF                = f"{RML_FN_NAMESPACE}IF"
+RML_FN_HELLO_WORLD       = f"{RML_FN_NAMESPACE}helloWorld"
+RML_FN_TO_UPPER_CASE     = f"{RML_FN_NAMESPACE}toUpperCase"
+RML_FN_TO_UPPER_CASE_URL = f"{RML_FN_NAMESPACE}toUpperCaseURL"
+RML_FN_LENGTH            = f"{RML_FN_NAMESPACE}length"
+RML_FN_SUBSTRING         = f"{RML_FN_NAMESPACE}substring"
+RML_FN_REPLACE           = f"{RML_FN_NAMESPACE}replace"
+RML_FN_ESCAPE            = f"{RML_FN_NAMESPACE}escape"
+RML_FN_PARSE_URL         = f"{RML_FN_NAMESPACE}parseURL"
+# parameters
+RML_FN_PARAM        = f"{RML_FN_NAMESPACE}param"
+RML_FN_COMPARED     = f"{RML_FN_NAMESPACE}compared"
+RML_FN_BOOL_PARAM   = f"{RML_FN_NAMESPACE}boolParam"
+RML_FN_THEN_VALUE   = f"{RML_FN_NAMESPACE}thenValue"
+RML_FN_ELSE_VALUE   = f"{RML_FN_NAMESPACE}elseValue"
+RML_FN_INPUT        = f"{RML_FN_NAMESPACE}input"
+RML_FN_FROM         = f"{RML_FN_NAMESPACE}from"
+RML_FN_FIND         = f"{RML_FN_NAMESPACE}find"
+RML_FN_REPLACEMENT  = f"{RML_FN_NAMESPACE}replacement"
+RML_FN_MODE         = f"{RML_FN_NAMESPACE}mode"
+# outputs
+RML_FN_BOOL_OUT        = f"{RML_FN_NAMESPACE}boolOut"
+RML_FN_RESULT_OUT      = f"{RML_FN_NAMESPACE}resultOut"
+RML_FN_STRING_OUTPUT   = f"{RML_FN_NAMESPACE}stringOutput"
+RML_FN_INTEGER_OUTPUT  = f"{RML_FN_NAMESPACE}integerOutput"
+RML_FN_PROTOCOL_OUTPUT = f"{RML_FN_NAMESPACE}protocolOutput"
+RML_FN_DOMAIN_OUTPUT   = f"{RML_FN_NAMESPACE}domainOutput"
+RML_FN_PATH_OUTPUT     = f"{RML_FN_NAMESPACE}pathOutput"
 
 # ── Reconciliation functions ─────────────────────────────────────────────────
 MORPH_RECONCILE_VOCABULARY_CONCEPT = f"{MORPH_RECONCILIATION_NAMESPACE}reconcileVocabularyConcept"

@@ -42,5 +42,6 @@ class PropertyGraphAdapter:
         references: set[str],
         python_source: dict | None = None,
         rml_mapping: Any | None = None,
+        keep_missing: set[str] = frozenset(),
     ) -> pd.DataFrame:
         return _fetch_pg(config, rml_rule)

@@ -1,0 +1,10 @@
+# unsafe IRIs are generated without percent-encoding the values of their templates
+prefixes:
+  ex: http://example.com/
+mappings:
+  unsafe:
+    sources: data.csv~csv
+    s: ex:unsafe/$(id)
+    po:
+      - [ex:safe, ex:path/$(path)~iri]
+      - [ex:unsafe, ex:path/$(path)~unsafeiri]

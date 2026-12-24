@@ -1,0 +1,7 @@
+# invalid: an invalid root
+mappings:
+  person:
+    sources:
+      access: data.csv
+      root: home
+    s: http://example.com/$(id)

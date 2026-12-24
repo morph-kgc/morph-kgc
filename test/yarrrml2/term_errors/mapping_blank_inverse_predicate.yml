@@ -1,0 +1,9 @@
+prefixes: {ex: http://example.com/}
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:$(id)
+    po:
+      - p: ex:p
+        i: {value: ex:ip, type: blank}
+        o: ex:o/$(name)

@@ -1,0 +1,2 @@
+<http://example.org/1> <http://example.org/length> "5"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.org/2> <http://example.org/length> "3"^^<http://www.w3.org/2001/XMLSchema#integer> .

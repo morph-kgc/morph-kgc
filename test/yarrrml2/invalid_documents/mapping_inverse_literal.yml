@@ -1,0 +1,9 @@
+# invalid: an inverse predicate with a literal object
+mappings:
+  person:
+    sources: data.csv~csv
+    s: http://example.com/$(id)
+    po:
+      - p: http://example.com/name
+        i: http://example.com/nameOf
+        o: $(id)

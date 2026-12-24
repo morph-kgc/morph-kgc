@@ -1,0 +1,18 @@
+prefixes:
+  ex: http://example.com/
+
+mappings:
+  # no subjects: a new blank node for every record
+  person:
+    sources: people.csv~csv
+    predicateobjects:
+      - [a, ex:Person]
+      - [ex:name, $(name)]
+      - [ex:age, $(age)]
+  # graphs: null, a new blank node as graph name for every record
+  membership:
+    sources: people.csv~csv
+    subjects: ex:$(id)
+    graphs: null
+    predicateobjects:
+      - [ex:member, $(name)]

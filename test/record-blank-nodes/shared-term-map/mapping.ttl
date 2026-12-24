@@ -1,0 +1,25 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# <#SM> is the subject map of two triples maps over different files: the records
+# of each file get their own blank nodes.
+<#SM> rml:termType rml:BlankNode .
+
+<#A> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/record-blank-nodes/shared-term-map/records.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap <#SM> ;
+    rml:predicateObjectMap [ rml:predicate ex:a ; rml:objectMap [ rml:reference "v" ] ] .
+
+<#B> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/record-blank-nodes/shared-term-map/others.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap <#SM> ;
+    rml:predicateObjectMap [ rml:predicate ex:b ; rml:objectMap [ rml:reference "cid" ] ] .
+
+# a self-join with <#A>: links to the blank nodes of <#A>, not to those of <#B>
+<#C> a rml:TriplesMap ;
+    rml:logicalSource [ rml:source "test/record-blank-nodes/shared-term-map/records.csv" ; rml:referenceFormulation rml:CSV ] ;
+    rml:subjectMap [ rml:template "http://example.com/{id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:link ;
+        rml:objectMap [ rml:parentTriplesMap <#A> ; rml:joinCondition [ rml:child "id" ; rml:parent "id" ] ]
+    ] .

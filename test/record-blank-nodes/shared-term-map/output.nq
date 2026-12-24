@@ -1,0 +1,7 @@
+_:a1 <http://example.com/a> "a" .
+_:a2 <http://example.com/a> "b" .
+_:b1 <http://example.com/b> "c1" .
+_:b2 <http://example.com/b> "c2" .
+_:b3 <http://example.com/b> "c3" .
+<http://example.com/1> <http://example.com/link> _:a1 .
+<http://example.com/2> <http://example.com/link> _:a2 .

@@ -1,0 +1,13 @@
+# only a string with a scheme followed by :// is a WebID (ABSOLUTE_IRI), any other string is the
+# short form name <email> (website)
+prefixes:
+  ex: http://example.com/
+ruleBase: http://example.com/rules/
+authors:
+  - Dr:Who
+  - mailto:jane@example.com
+  - https://example.com/people/john#me
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)

@@ -1,0 +1,7 @@
+# invalid: an empty prefix
+prefixes:
+  "": http://example.com/
+mappings:
+  person:
+    sources: data.csv~csv
+    s: http://example.com/$(id)

@@ -1,0 +1,7 @@
+<http://example.com/person/1> <http://example.com/object> <http://example.com/base/true> .
+<http://example.com/person/2> <http://example.com/object> <http://example.com/base/true> .
+<http://example.com/person/1> <http://example.com/conditioned> <http://example.com/base/false> .
+<http://example.com/person/1> <http://example.com/base/true> <http://example.com/x> .
+<http://example.com/person/2> <http://example.com/base/true> <http://example.com/x> .
+<http://example.com/person/1> <http://example.com/graph> <http://example.com/y> <http://example.com/base/false> .
+<http://example.com/person/2> <http://example.com/graph> <http://example.com/y> <http://example.com/base/false> .

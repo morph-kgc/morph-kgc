@@ -1,0 +1,19 @@
+# the escapes of YARRRML 2: outside a reference only \: (and \$( for a constant "$("), a backslash
+# before any other character stays; inside a reference \( \) \: and \\ (PR #419)
+prefixes:
+  ex: http://example.com/
+  grel: http://users.ugent.be/~bjdmeest/function/grel.ttl#
+mappings:
+  escapes:
+    sources: data.csv~csv
+    s: ex:s/$(id)
+    po:
+      - [ex:prefixLike, 'ex\:abc']
+      - [ex:dollar, 'cost \$(x)']
+      - [ex:reference, '$(a\(b\))']
+      - [ex:template, 'x\:-$(c\:d)', en~lang]
+      - p: ex:function
+        o:
+          function: grel:toUpperCase
+          parameters:
+            - [grel:valueParameter, 'a\:b\(c\\d']

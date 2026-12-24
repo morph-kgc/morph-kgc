@@ -7,6 +7,7 @@ __email__ = "arenas.guerrero.julian@outlook.com"
 
 
 import os
+import pytest
 import morph_kgc
 
 from rdflib.graph import Graph
@@ -14,10 +15,8 @@ from rdflib import compare
 
 
 def test_RMLTC0012d():
-    try:
-        mapping_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'mapping.ttl')
-        config = f'[CONFIGURATION]\noutput_format=N-QUADS\n[DataSource]\nmappings={mapping_path}'
-        g_morph = morph_kgc.materialize(config)
-        assert False
-    except:
-        assert True
+    mapping_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'mapping.ttl')
+    config = f'[CONFIGURATION]\noutput_format=N-QUADS\n[DataSource]\nmappings={mapping_path}'
+    # a triples map with two subject maps is an error
+    with pytest.raises(ValueError, match='has 2 rml:subjectMap'):
+        morph_kgc.materialize(config)

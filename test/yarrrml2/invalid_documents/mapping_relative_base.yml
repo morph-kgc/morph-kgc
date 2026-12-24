@@ -1,0 +1,6 @@
+# invalid: a relative base
+base: data/
+mappings:
+  person:
+    sources: data.csv~csv
+    s: $(id)

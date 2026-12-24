@@ -1,0 +1,30 @@
+# a predicate `a` with a condition is rdf:type, as one without a condition (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  combination:
+    sources: people.csv~csv
+    s: ex:combination/$(id)
+    po:
+      # a condition of the predicate-object combination
+      - p: a
+        condition: {function: equal, parameters: [[str1, $(name)], [str2, Ann]]}
+        o: ex:Thing
+      # a condition of the predicate
+      - p: {value: a, condition: {function: equal, parameters: [[str1, $(name)], [str2, Bob]]}}
+        o: ex:Other
+  inverse:
+    sources: people.csv~csv
+    s: ex:inverse/$(id)
+    po:
+      # an inverse predicate `a` with a condition of the combination
+      - p: ex:kind
+        o: ex:Kind
+        inversepredicates: a
+        condition: {function: equal, parameters: [[str1, $(name)], [str2, Ann]]}
+  # a condition and no subjects: the condition moves to the predicates
+  blank:
+    sources: people.csv~csv
+    condition: {function: equal, parameters: [[str1, $(name)], [str2, Ann]]}
+    po:
+      - [a, ex:Blank]

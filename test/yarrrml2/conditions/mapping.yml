@@ -1,0 +1,57 @@
+# the conditions of YARRRML 2: rml-fn:equals for the shortcut, for a condition with only parameters
+# and for `equal`; names without a prefix are in the rml-fn namespace (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  shortcut:
+    sources: person.csv~csv
+    s: ex:shortcut/$(ID)
+    condition: [$(type), student]
+    po:
+      - [ex:firstName, $(firstname)]
+  several:
+    sources: person.csv~csv
+    s: ex:several/$(ID)
+    conditions:
+      - [$(type), student]
+      - function: notEquals
+        parameters:
+          - [param, $(firstname)]
+          - [compared, unknown]
+    po:
+      - [ex:firstName, $(firstname)]
+  object:
+    sources: person.csv~csv
+    s: ex:object/$(ID)
+    po:
+      - predicates: ex:name
+        objects:
+          - $(firstname)
+          - value: $(nickname)
+            condition:
+              function: notEquals
+              parameters:
+                - [param, $(nickname)]
+                - [compared, none]
+  predicateObject:
+    sources: person.csv~csv
+    s: ex:predicateObject/$(ID)
+    po:
+      - p: ex:firstName
+        o: $(firstname)
+        condition:
+          parameters:
+            - [str1, $(type)]
+            - [str2, teacher]
+  equal:
+    sources: person.csv~csv
+    s: ex:equal/$(ID)
+    po:
+      - p: ex:firstName
+        o:
+          value: $(firstname)
+          condition:
+            function: equal
+            parameters:
+              - [str1, $(type)]
+              - [str2, student]

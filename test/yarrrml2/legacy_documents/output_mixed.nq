@@ -1,0 +1,6 @@
+<http://example.com/dictionary/1> <http://example.com/source> "dictionary" .
+<http://example.com/iterator/2> <http://example.com/source> "iterator" .
+<http://example.com/list/1> <http://example.com/source> "list" .
+<http://example.com/named/1> <http://example.com/source> "named" .
+<http://example.com/nested/1> <http://example.com/source> "nested" .
+<http://example.com/string/1> <http://example.com/source> "string" .

@@ -1,0 +1,11 @@
+_:p0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> .
+_:p0 <http://example.com/name> "Ann" .
+_:p0 <http://example.com/age> "30" .
+_:p1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> .
+_:p1 <http://example.com/name> "Bob" .
+_:p2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> .
+_:p2 <http://example.com/name> "Ann" .
+_:p2 <http://example.com/age> "30" .
+<http://example.com/1> <http://example.com/member> "Ann" _:g0 .
+<http://example.com/2> <http://example.com/member> "Bob" _:g1 .
+<http://example.com/1> <http://example.com/member> "Ann" _:g2 .

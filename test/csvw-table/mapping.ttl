@@ -1,0 +1,23 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix csvw: <http://www.w3.org/ns/csvw#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <http://example.com/> .
+
+<http://example.com/People> a rml:TriplesMap ;
+  rml:logicalSource [
+    rml:source [
+      a csvw:Table ;
+      csvw:url "test/csvw-table/people.csv" ;
+      csvw:dialect [
+        a csvw:Dialect ;
+        csvw:delimiter ";" ;
+        csvw:encoding "utf-8" ;
+        csvw:header true
+      ] ;
+      csvw:null "NULL"
+    ] ;
+    rml:referenceFormulation rml:CSV
+  ] ;
+  rml:subjectMap [ rml:template "http://example.com/person/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "name" ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:city ; rml:objectMap [ rml:reference "city" ] ] .

@@ -1,0 +1,27 @@
+# functions: inline, composite, with a prefix (PR #419)
+prefixes:
+  ex: http://example.com/
+  grel: http://users.ugent.be/~bjdmeest/function/grel.ttl#
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    po:
+      - p: ex:inline
+        o:
+          function: grel:toUpperCase(grel:valueParameter = $(name))
+      - p: ex:composite
+        o:
+          function: grel:string_length
+          parameters:
+            - parameter: grel:valueParameter
+              value:
+                function: grel:toUpperCase
+                parameters:
+                  - [grel:valueParameter, $(name)]
+      - p: ex:homepage
+        o:
+          function: grel:toLowerCase
+          parameters:
+            - [grel:valueParameter, $(homepage)]
+          type: iri

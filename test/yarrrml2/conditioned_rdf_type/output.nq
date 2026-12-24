@@ -1,0 +1,5 @@
+<http://example.com/combination/1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Thing> .
+<http://example.com/combination/2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Other> .
+<http://example.com/inverse/1> <http://example.com/kind> <http://example.com/Kind> .
+<http://example.com/Kind> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/inverse/1> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Blank> .

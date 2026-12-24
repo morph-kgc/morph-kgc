@@ -1,0 +1,39 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix rml-fn: <http://w3id.org/rml/fn/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <http://example.org/> .
+
+@base <http://example.org/base/> .
+
+<#TM> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source "test/rml-fnml/rml-fn/rml_fn_parse_url/person.json" ;
+        rml:referenceFormulation rml:JSONPath ;
+        rml:iterator "$[*]"
+    ] ;
+    rml:subjectMap [ rml:template "http://example.org/{$.id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:domain ;
+        rml:objectMap [
+            rml:functionExecution <#ParseURL> ;
+            rml:return rml-fn:domainOutput
+        ]
+    ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:protocol ;
+        rml:objectMap [
+            rml:functionExecution <#ParseURL>
+        ]
+    ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:path ;
+        rml:objectMap [
+            rml:functionExecution <#ParseURL> ;
+            rml:returnMap [ rml:constant rml-fn:pathOutput ]
+        ]
+    ] .
+
+<#ParseURL>
+    rml:function rml-fn:parseURL ;
+    rml:input [ rml:parameter rml-fn:input ; rml:inputValueMap [ rml:reference "$.homepage" ] ] .

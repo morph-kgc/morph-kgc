@@ -1,0 +1,9 @@
+# an explicit but unknown reference formulation is an error that names the source
+sources:
+  people:
+    access: people.parquet
+    referenceFormulation: parquet
+mappings:
+  person:
+    sources: people
+    s: http://example.com/$(id)

@@ -1,0 +1,3 @@
+ID,kind,flag,org
+o1,internal,true,acme
+o2,external,false,beta

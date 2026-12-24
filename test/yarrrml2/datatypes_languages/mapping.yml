@@ -1,0 +1,19 @@
+# datatypes and languages, constant or from the data (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  item:
+    sources: data.csv~csv
+    s: ex:item/$(id)
+    po:
+      - [ex:labelFromData, $(label), $(lang)~lang]
+      - [ex:labelConstant, $(label), nl~lang]
+      - p: ex:valueFromData
+        o:
+          value: $(value)
+          datatype: $(dt)
+      - [ex:valueConstant, $(value), xsd:string]
+      - p: ex:labels
+        o:
+          - [$(label), en~lang]
+          - [$(value), xsd:decimal]

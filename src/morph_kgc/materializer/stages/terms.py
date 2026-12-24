@@ -26,12 +26,13 @@ import re
 from ...constants import (
     RML_TEMPLATE, RML_CONSTANT, RML_REFERENCE, RML_EXECUTION,
     RML_PARENT_TRIPLES_MAP, RML_REIFYING_MAP, RML_TRIPLE_TERM_MAP,
-    RML_IRI, RML_LITERAL, RML_BLANK_NODE,
+    RML_IRI, RML_LITERAL, RML_BLANK_NODE, RML_UNSAFE_IRI, RML_IRI_TERM_TYPES,
+    MORPH_RECORD_BLANK_NODE, RECORD_INDEX_COLUMN,
     RML_LANGUAGE_MAP, RML_DATATYPE_MAP, VALID_DIRECTIONS,
     XSD_BOOLEAN, XSD_DATETIME, XSD_INTEGER,
 )
 from ...mapping.model import RMLMapping, RMLRule
-from ...utils import get_references_in_template, resolve_relative_iris
+from ...utils import parse_template, resolve_relative_iris
 from ...functions import execute_fnml
 
 
@@ -65,7 +66,32 @@ def blank_node_label(value: str) -> str:
     return label or "_"
 
 
+def record_blank_nodes(records: pd.Series, key: str) -> pd.Series:
+    """
+    The blank nodes of a blank-node term map without expression, whose *key*
+    the parser gave it: one for each record, by a tag of its logical source and
+    its position there ('_:_r3-1a2b3c4d-17' for record 17 and key 3, see
+    load._logical_source_tag). blank_node_label never writes
+    a '_' that is not followed by two hex digits, so no blank node generated
+    from a value has such a label, and the key keeps those of different term
+    maps apart.
+    """
+    return "_:_r" + key + "-" + records.astype(str)
+
+
+# The N-Triples ECHAR escapes of the control characters that the
+# literal_escaping_chars option may name, besides line feed and carriage return.
+_ECHAR_ESCAPES = {"\t": "\\t", "\b": "\\b", "\f": "\\f"}
+
+
 def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
+    """
+    The values of a literal escaped for N-Quads: the escapes every quoted
+    string needs, then those of the literal_escaping_chars option (#321), a
+    control character with an N-Triples escape (tab, backspace, form feed)
+    written as that escape and any other character preceded by an escaped
+    backslash.
+    """
     if datatype == XSD_BOOLEAN:
         series = series.str.lower()
     elif datatype == XSD_DATETIME:
@@ -81,9 +107,26 @@ def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
     )
     for char in config.literal_escaping_chars:
         if char not in ('"', "\n", "\\", "\r"):
-            esc = f"\\{char}" if char in ("\n", "\r", "\t", "\b", "\f") else f"\\\\{char}"
+            esc = _ECHAR_ESCAPES.get(char, f"\\\\{char}")
             series = series.str.replace(char, esc, regex=False)
     return series
+
+
+def _escape_literal_text(text: str) -> str:
+    """
+    The constant part of a literal (an rml:constant, the fixed text of a
+    template) with the escapes every N-Quads quoted string needs: backslash,
+    line feed, carriage return and double quote. The literal_escaping_chars
+    option applies to data values only, as in 2.11.0, so that the text of the
+    mapping keeps its value.
+    """
+    return (
+        text
+        .replace("\\", "\\\\")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace('"', '\\"')
+    )
 
 
 # ── Core term materialisation ─────────────────────────────────────────────────
@@ -100,15 +143,23 @@ def _apply_template(
 ) -> pd.DataFrame:
     """Write serialized RDF term into data[position] for template/reference/constant maps."""
     if expression_type == RML_REFERENCE:
-        template = f"{{{template}}}"
-
-    references = get_references_in_template(template)
-    template = template.replace("\\{", "{").replace("\\}", "}")
+        parts = [(template, True)]
+    elif expression_type == RML_CONSTANT:
+        parts = [(template, False)]
+    else:
+        parts = parse_template(template)
     data[position] = ""
+    literal = termtype.strip() == RML_LITERAL
 
-    for ref in references:
-        data["_ref"] = data[columns_alias + ref]
+    for text, is_reference in parts:
+        if not is_reference:
+            # the constant parts of a literal are escaped like its values, or a
+            # '"' or '\\' in a constant gives an invalid N-Quads line
+            data[position] = data[position] + (_escape_literal_text(text) if literal else text)
+            continue
+        data["_ref"] = data[columns_alias + text]
 
+        # rml:UnsafeIRI: the values are written as they are (RML-Core)
         if termtype.strip() == RML_IRI and expression_type == RML_TEMPLATE:
             safe = config.safe_percent_encoding
             if safe:
@@ -118,15 +169,10 @@ def _apply_template(
         elif termtype.strip() == RML_LITERAL:
             data["_ref"] = _escape_literal(data["_ref"], datatype, config)
 
-        parts = template.split("{" + ref + "}")
-        data[position] = data[position] + parts[0] + data["_ref"]
-        template = ("{" + ref + "}").join(parts[1:])
-
-    if template:
-        data[position] = data[position] + template
+        data[position] = data[position] + data["_ref"]
 
     t = termtype.strip()
-    if t == RML_IRI:
+    if t in RML_IRI_TERM_TYPES:
         data[position] = "<" + resolve_relative_iris(data[position], getattr(config, "base_iri", "")) + ">"
     elif t == RML_BLANK_NODE:
         # The whole label, constant parts of the template included.
@@ -175,6 +221,8 @@ def _apply_fnml(
 ) -> pd.DataFrame:
     """
     Write serialised RDF term into data[position] for FNML execution maps.
+    The references of the execution are read from the columns prefixed by
+    *columns_alias*, as those of a template (the joined parent columns).
 
     With no term type, as for a language map, the value is written bare, the
     way _apply_template writes a reference- or template-valued one.
@@ -190,7 +238,7 @@ def _apply_fnml(
     if t == RML_LITERAL:
         data[fnml_execution] = _escape_literal(data[fnml_execution], datatype, config)
         data[position] = '"' + data[fnml_execution] + '"'
-    elif t == RML_IRI:
+    elif t in RML_IRI_TERM_TYPES:
         data[fnml_execution] = data[fnml_execution].apply(str.strip)
         data[position] = "<" + data[fnml_execution] + ">"
     elif t == RML_BLANK_NODE:
@@ -231,7 +279,15 @@ def _write_term(
             data, tm.map_value, rml_mapping, config, position,
             termtype=termtype, datatype=datatype, columns_alias=columns_alias,
         )
+    elif tm.map_type == MORPH_RECORD_BLANK_NODE:
+        data[position] = record_blank_nodes(data[columns_alias + RECORD_INDEX_COLUMN], tm.map_value)
     return data
+
+
+def iri_term_type(tm) -> str:
+    """The term type of a predicate or graph map that generates IRIs: rml:IRI
+    unless it is rml:UnsafeIRI."""
+    return RML_UNSAFE_IRI if tm is not None and tm.term_type == RML_UNSAFE_IRI else RML_IRI
 
 
 # ── RML 1.2 terms ─────────────────────────────────────────────────────────────
@@ -244,15 +300,24 @@ def _write_annotation(
     config,
     position: str,
     termtype: str = "",
+    columns_alias: str = "",
 ) -> pd.DataFrame:
-    """Materialize a language, datatype or direction term map into its own column."""
+    """
+    Materialize a language, datatype or direction term map into its own column.
+
+    Its references are read through *columns_alias*, as those of the value it
+    annotates: the columns of a logical source that a join condition of a
+    triple-term map brought in carry its prefix (``parent_``, ``parent2_``...).
+    """
     if map_type in (RML_TEMPLATE, RML_CONSTANT, RML_REFERENCE):
         return _apply_template(
             data, map_value, map_type, config, position, termtype=termtype,
+            columns_alias=columns_alias,
         )
     if map_type == RML_EXECUTION:
         return _apply_fnml(
             data, map_value, rml_mapping, config, position, termtype=termtype,
+            columns_alias=columns_alias,
         )
     return data
 
@@ -264,6 +329,7 @@ def _apply_direction(
     config,
     position: str,
     depth: int,
+    columns_alias: str = "",
 ) -> pd.DataFrame:
     """
     Append the base direction of a directional language-tagged string.
@@ -274,7 +340,7 @@ def _apply_direction(
     direction_column = f"_direction{depth}"
     data = _write_annotation(
         data, om.direction_map_type, om.direction_map_value,
-        rml_mapping, config, direction_column,
+        rml_mapping, config, direction_column, columns_alias=columns_alias,
     )
 
     invalid = set(data[direction_column].unique()) - set(VALID_DIRECTIONS)
@@ -323,7 +389,7 @@ def _apply_triple_term_map(
     )
     data = _write_term(
         data, base_rule.predicate, predicate_column, rml_mapping, config,
-        columns_alias=columns_alias, termtype_override=RML_IRI,
+        columns_alias=columns_alias, termtype_override=iri_term_type(base_rule.predicate),
     )
     data = _write_object_term(
         data, base_rule.object_, object_column, rml_mapping, config,
@@ -380,11 +446,12 @@ def _write_object_term(
         language_column = f"_lang{depth}"
         data = _write_annotation(
             data, om.lang_datatype_map_type, om.lang_datatype_map_value,
-            rml_mapping, config, language_column,
+            rml_mapping, config, language_column, columns_alias=columns_alias,
         )
         data[position] = data[position] + "@" + data[language_column]
         if om.direction_map_type is not None:
-            data = _apply_direction(data, om, rml_mapping, config, position, depth)
+            data = _apply_direction(data, om, rml_mapping, config, position, depth,
+                                    columns_alias=columns_alias)
         data = data.drop(columns=[language_column], errors="ignore")
 
     elif om.lang_datatype == RML_DATATYPE_MAP:
@@ -392,6 +459,7 @@ def _write_object_term(
         data = _write_annotation(
             data, om.lang_datatype_map_type, om.lang_datatype_map_value,
             rml_mapping, config, datatype_column, termtype=RML_IRI,
+            columns_alias=columns_alias,
         )
         data[position] = data[position] + "^^" + data[datatype_column]
         data = data.drop(columns=[datatype_column], errors="ignore")
@@ -424,7 +492,7 @@ def materialize_terms(
         config.base_iri = rule.base_iri
     data = _write_term(data, rule.subject, "subject", rml_mapping, config)
     data = _write_term(data, rule.predicate, "predicate", rml_mapping, config,
-                       termtype_override=RML_IRI)
+                       termtype_override=iri_term_type(rule.predicate))
     data = _write_object_term(
         data, rule.object_, "object", rml_mapping, config,
         columns_alias=columns_alias,

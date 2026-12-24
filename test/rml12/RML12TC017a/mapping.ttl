@@ -1,0 +1,45 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex:  <http://data.example.org/> .
+
+@base <http://example.com/base/> .
+
+# The innermost base triples map of a chain of joined triple-term maps reads
+# its language and datatype maps from its own logical source, the second one
+# joined in. Every source has a lang and a stype column of other values.
+
+<TMLabel> a rml:NonAssertedTriplesMap ;
+  rml:logicalSource [ rml:source "test/rml12/RML12TC017a/films.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://data.example.org/film/{film}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:label ;
+    rml:objectMap [ rml:reference "label" ; rml:languageMap [ rml:reference "lang" ] ]
+  ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:score ;
+    rml:objectMap [
+      rml:reference "score" ;
+      rml:datatypeMap [ rml:template "http://www.w3.org/2001/XMLSchema#{stype}" ]
+    ]
+  ] .
+
+<TMWrap> a rml:NonAssertedTriplesMap ;
+  rml:logicalSource [ rml:source "test/rml12/RML12TC017a/wraps.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://data.example.org/wrap/{wrap}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:wraps ;
+    rml:objectMap [
+      rml:tripleTermMap <TMLabel> ;
+      rml:joinCondition [ rml:child "film" ; rml:parent "film" ]
+    ]
+  ] .
+
+<TMReview> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/rml12/RML12TC017a/reviews.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://data.example.org/review/{review}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:about ;
+    rml:objectMap [
+      rml:tripleTermMap <TMWrap> ;
+      rml:joinCondition [ rml:child "wrap" ; rml:parent "wrap" ]
+    ]
+  ] .

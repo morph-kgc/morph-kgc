@@ -1,0 +1,3 @@
+id,text,find,replacement
+1,Tom and Jerry,and,&
+2,a.b.c,.,-

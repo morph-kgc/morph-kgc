@@ -6,6 +6,11 @@ __license__ = "Apache-2.0"
 # Used by template parser to safely replace escaped braces during regex extraction
 AUXILIAR_UNIQUE_REPLACING_STRING = "zzyy_xxww​"
 
+# The column, next to those of the references, in which a data source adapter
+# gives the position of each record of the logical source (the identity of a
+# record for blank nodes without expression, see MORPH_RECORD_BLANK_NODE)
+RECORD_INDEX_COLUMN = "__morph_kgc_record__"
+
 # Root logger name for the whole morph-kgc package
 LOGGING_NAMESPACE = "morph_kgc"
 

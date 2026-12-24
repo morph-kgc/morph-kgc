@@ -1,0 +1,15 @@
+prefixes:
+  ex: http://example.com/
+sources:
+  people:
+    access: test/csvw-table/people.csv
+    referenceFormulation: csv
+    delimiter: ";"
+    nullValues: "NULL"
+mappings:
+  person:
+    sources: [people]
+    subjects: ex:person/$(id)
+    predicateobjects:
+      - [ex:name, $(name)]
+      - [ex:city, $(city)]

@@ -1,0 +1,29 @@
+# a query over a file (DuckDB, without db_url) next to its access gives only the rows of the query,
+# and not the rows of the file too. The query reads the file relative to the working directory
+prefixes:
+  ex: http://example.com/
+sources:
+  upper_query:
+    access: test/yarrrml2/file_query/people.csv
+    referenceFormulation: csv
+    query: SELECT id, upper(name) AS name FROM 'test/yarrrml2/file_query/people.csv' WHERE id = 1
+mappings:
+  query:
+    sources:
+      - access: people.csv
+        referenceFormulation: csv
+        query: SELECT id, upper(name) AS name FROM 'test/yarrrml2/file_query/people.csv' WHERE id = 1
+    s: ex:query/$(id)
+    po: [[ex:name, $(name)]]
+  iterator:
+    # YARRRML 2 gives the query as the iterator of an SQL reference formulation
+    sources:
+      - access: people.csv
+        referenceFormulation: sql2008query
+        iterator: SELECT id, lower(name) AS name FROM 'test/yarrrml2/file_query/people.csv' WHERE id = 2
+    s: ex:iterator/$(id)
+    po: [[ex:name, $(name)]]
+  named:
+    sources: upper_query
+    s: ex:named/$(id)
+    po: [[ex:name, $(name)]]

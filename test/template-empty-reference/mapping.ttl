@@ -1,0 +1,24 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+
+# An empty pair of braces '{}' in a template references nothing: it is written
+# as the text '{}', as in 2.11.0, in IRIs, literals, function inputs and joins.
+<#TM> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/template-empty-reference/data.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://example.com/{}/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:iri ;
+      rml:objectMap [ rml:template "http://example.com/x{}" ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:literal ;
+      rml:objectMap [ rml:template "x{}{v}" ; rml:termType rml:Literal ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:function ;
+      rml:objectMap [ rml:functionExecution [
+          rml:function grel:toUpperCase ;
+          rml:input [ rml:parameter grel:valueParameter ; rml:inputValueMap [ rml:template "x{}{v}" ] ] ] ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:joined ;
+      rml:objectMap [ rml:parentTriplesMap <#Parent> ;
+          rml:joinCondition [ rml:childMap [ rml:template "{}{v}" ] ; rml:parentMap [ rml:template "{}{v}" ] ] ] ] .
+
+<#Parent> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/template-empty-reference/data.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://example.com/parent/{id}" ] .
