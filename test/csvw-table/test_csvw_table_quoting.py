@@ -36,7 +36,7 @@ def _write_mapping(tmp_path, data, dialect, references=('name',), subject='id'):
         f'  rml:predicateObjectMap [ rml:predicate ex:{reference.replace(".", "")} ; '
         f'rml:objectMap [ rml:reference "{reference}" ] ] ;\n'
         for reference in references)
-    table = f'[ a csvw:Table ; csvw:url "{tmp_path / "data.csv"}" ; csvw:dialect [ a csvw:Dialect ; {dialect} ] ]'
+    table = f'[ a csvw:Table ; csvw:url "{(tmp_path / "data.csv").as_posix()}" ; csvw:dialect [ a csvw:Dialect ; {dialect} ] ]'
     mapping_path = tmp_path / 'mapping.ttl'
     mapping_path.write_text(PREFIXES + f"""
 <http://example.com/People> a rml:TriplesMap ;

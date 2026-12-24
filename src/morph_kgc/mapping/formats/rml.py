@@ -13,7 +13,8 @@ __license__ = "Apache-2.0"
 import json
 import logging
 import os
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 import rdflib
 
@@ -179,7 +180,8 @@ _CSVW_ENCODINGS = {'utf-8': RML_UTF8, 'utf8': RML_UTF8, 'utf-16': RML_UTF16, 'ut
 def _csvw_url_path(url: rdflib.term.Node) -> str:
     """The path (or URL) of the CSV file that the csvw:url of a table gives."""
     if isinstance(url, rdflib.URIRef) and str(url).startswith('file:'):
-        return unquote(urlparse(str(url)).path)
+        # file:///D:/data.csv is D:\data.csv on Windows, and escapes such as %20 are resolved
+        return url2pathname(urlparse(str(url)).path)
     return str(url)
 
 

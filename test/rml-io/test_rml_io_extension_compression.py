@@ -23,7 +23,7 @@ EXPECTED = {'<http://example.com/1> <http://example.com/name> "Ann"'}
 
 def _materialize(tmp_path, source, formulation, extra=''):
     mapping = tmp_path / 'mapping.ttl'
-    mapping.write_text(MAPPING.format(source=source, formulation=formulation, extra=extra), encoding='utf-8')
+    mapping.write_text(MAPPING.format(source=source.as_posix(), formulation=formulation, extra=extra), encoding='utf-8')
     return morph_kgc.materialize_set(f'[CONFIGURATION]\nnumber_of_processes=1\n[DataSource]\nmappings={mapping}')
 
 

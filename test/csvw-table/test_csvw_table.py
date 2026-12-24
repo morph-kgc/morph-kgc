@@ -60,7 +60,7 @@ def _write_mapping(tmp_path, table, references=('name',), subject='id'):
 
 
 def _table(path, dialect='', table_options=''):
-    return f'[ a csvw:Table ; csvw:url "{path}" ; csvw:dialect [ a csvw:Dialect ; {dialect} ] {table_options} ]'
+    return f'[ a csvw:Table ; csvw:url "{path.as_posix()}" ; csvw:dialect [ a csvw:Dialect ; {dialect} ] {table_options} ]'
 
 
 # ── The case directory: Turtle and YARRRML ───────────────────────────────────
@@ -112,6 +112,15 @@ def test_csvw_table_trim_comment_prefix_and_quote_char(tmp_path):
         '<http://example.com/person/1> <http://example.com/name> "Doe, Ann" ',
         '<http://example.com/person/2> <http://example.com/name> "Bob#2" ',
     }
+
+
+def test_csvw_table_url_iri(tmp_path):
+    # an IRI relative to the mapping file, which is a file: IRI (file:///D:/... on Windows)
+    (tmp_path / 'my data.csv').write_text('id;name\n1;Ann\n', encoding='utf-8')
+    mapping_path = _write_mapping(
+        tmp_path, '[ a csvw:Table ; csvw:url <my%20data.csv> ; csvw:dialect [ csvw:delimiter ";" ] ]')
+    assert morph_kgc.materialize_set(_config(mapping_path)) == {
+        '<http://example.com/person/1> <http://example.com/name> "Ann" '}
 
 
 def test_csvw_table_utf16_encoding(tmp_path):
