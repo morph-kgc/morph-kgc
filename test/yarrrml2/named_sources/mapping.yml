@@ -1,0 +1,10 @@
+# a named source may have the name of a mapping when the rules are executed (PR #419)
+prefixes:
+  ex: http://example.com/
+sources:
+  person: [a.csv~csv]
+mappings:
+  person:
+    sources: person
+    s: ex:person/$(id)
+    po: [[ex:name, $(name)]]

@@ -1,0 +1,29 @@
+# the plain scalars of YARRRML follow the core schema of YAML 1.2, and numbers keep valid XSD
+# lexical forms (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  scalars:
+    sources: data.csv~csv
+    s: ex:s/$(id)
+    po:
+      - [ex:decimal, 42]
+      - [ex:leadingZero, 017]
+      - [ex:negative, -2]
+      - [ex:hexadecimal, 0x1A]
+      - [ex:octal, 0o17]
+      - [ex:underscore, 1_000]
+      - [ex:binary, 0b11]
+      - [ex:sexagesimal, 1:20]
+      - [ex:float, 1.50]
+      - [ex:exponent, 1e3]
+      - [ex:fraction, .5]
+      - [ex:infinity, .inf]
+      - [ex:negativeInfinity, -.Inf]
+      - [ex:notANumber, .NaN]
+      - [ex:true, true]
+      - [ex:yes, yes]
+      - [ex:off, off]
+      - [ex:date, 2001-12-14]
+      - [ex:timestamp, 2001-12-14t21:59:43.10-05:00]
+      - [ex:typedDecimal, 1.50, xsd:decimal]

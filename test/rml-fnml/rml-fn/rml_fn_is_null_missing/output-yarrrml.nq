@@ -1,0 +1,4 @@
+<http://example.org/json/1> <http://example.org/noNick> "Ann" .
+<http://example.org/json/2> <http://example.org/hasNick> "Bob" .
+<http://example.org/json/3> <http://example.org/noNick> "Cy" .
+<http://example.org/json/4> <http://example.org/noNick> "Di" .

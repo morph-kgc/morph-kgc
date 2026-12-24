@@ -1,0 +1,4 @@
+<http://example.org/1> <http://example.org/active> "yes" .
+<http://example.org/2> <http://example.org/active> "no" .
+<http://example.org/3> <http://example.org/active> "yes" .
+<http://example.org/2> <http://example.org/inactive> "2 is not active" .

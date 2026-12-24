@@ -93,6 +93,21 @@ _RESOURCE_KEYS = {"resource_type", "url", "username", "password"}
 # Public entry points
 # ---------------------------------------------------------------------------
 
+def _is_config_file_path(source: str) -> bool:
+    """
+    Whether the string *source* is the path of an existing file, rather than INI
+    text. INI text with a section header holds a newline, which no path given
+    as a config holds; a longer line than the system allows in a path (OSError:
+    File name too long) or a NUL character is not a path either.
+    """
+    if '\n' in source or '\r' in source:
+        return False
+    try:
+        return Path(source).expanduser().is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def load_config(source: MorphConfig | str | os.PathLike | dict[str, Any]) -> MorphConfig:
     """
     Accept a MorphConfig, a file path, a raw INI string, or a dict and
@@ -108,10 +123,8 @@ def load_config(source: MorphConfig | str | os.PathLike | dict[str, Any]) -> Mor
         return load_from_file(source)
 
     if isinstance(source, str):
-        path = Path(source).expanduser()
-
-        if path.is_file():
-            return load_from_file(path)
+        if _is_config_file_path(source):
+            return load_from_file(Path(source).expanduser())
 
         return load_from_string(source)
 

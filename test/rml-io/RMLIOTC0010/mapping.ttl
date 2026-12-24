@@ -1,0 +1,26 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# the child and the parent read the same file, but the parent treats "2" as
+# missing: the join cannot be replaced by a self-join on the child
+<#Child> a rml:TriplesMap ;
+  rml:logicalSource [
+    rml:source [ a rml:RelativePathSource ; rml:root rml:MappingDirectory ; rml:path "data.csv" ] ;
+    rml:referenceFormulation rml:CSV
+  ] ;
+  rml:subjectMap [ rml:template "http://example.com/person/{id}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:boss ;
+    rml:objectMap [
+      rml:parentTriplesMap <#Parent> ;
+      rml:joinCondition [ rml:child "boss" ; rml:parent "boss" ]
+    ]
+  ] .
+
+<#Parent> a rml:TriplesMap ;
+  rml:logicalSource [
+    rml:source [ a rml:RelativePathSource ; rml:root rml:MappingDirectory ; rml:path "data.csv" ; rml:null "2", "x" ] ;
+    rml:referenceFormulation rml:CSV
+  ] ;
+  rml:subjectMap [ rml:template "http://example.com/boss/{boss}" ] .

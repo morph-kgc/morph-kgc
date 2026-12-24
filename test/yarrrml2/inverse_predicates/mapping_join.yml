@@ -1,0 +1,16 @@
+# inverse predicates of an object that refers to another mapping: a join with the sides swapped
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    po:
+      - p: ex:worksOn
+        i: ex:hasMember
+        o:
+          mapping: project
+          condition: [$(pid), $(pid)]
+  project:
+    sources: projects.csv~csv
+    s: ex:project/$(pid)

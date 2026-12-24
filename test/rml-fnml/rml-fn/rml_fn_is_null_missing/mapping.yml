@@ -1,0 +1,12 @@
+prefixes: {ex: http://example.org/}
+mappings:
+  person:
+    sources: [people.json~jsonpath, '$[*]']
+    subjects: ex:json/$(id)
+    predicateobjects:
+      - predicates: ex:noNick
+        objects: $(name)
+        condition: {function: isNull, parameters: [[param, $(nick)]]}
+      - predicates: ex:hasNick
+        objects: $(name)
+        condition: {function: isNotNull, parameters: [[param, $(nick)]]}

@@ -1,0 +1,5 @@
+<http://example.com/s/1> <http://example.com/prefixLike> "ex:abc" .
+<http://example.com/s/1> <http://example.com/dollar> "cost $(x)" .
+<http://example.com/s/1> <http://example.com/reference> "X" .
+<http://example.com/s/1> <http://example.com/template> "x:-Y"@en .
+<http://example.com/s/1> <http://example.com/function> "A:B\\(C\\\\D" .

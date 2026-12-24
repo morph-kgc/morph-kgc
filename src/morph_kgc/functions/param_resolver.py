@@ -13,6 +13,11 @@ Public API
 ----------
 resolve_params(data, execution, config, decorator_params, columns_alias="") -> dict[str, list]
   Returns {function_param_name: [value_per_row, ...], ...}
+
+The references of the value maps are read from the columns of *data* named
+*columns_alias* followed by the reference: the prefix of the joined parent
+columns ("parent_") when the execution belongs to the subject map of the parent
+of a referencing object map, empty otherwise.
 """
 
 import re
@@ -21,9 +26,9 @@ from urllib.parse import quote
 import pandas as pd
 from falcon.uri import encode_value
 
-from ..constants import RML_CONSTANT, RML_TEMPLATE, RML_REFERENCE, RML_EXECUTION, RML_IRI
+from ..constants import RML_CONSTANT, RML_TEMPLATE, RML_REFERENCE, RML_EXECUTION, RML_IRI, RML_IRI_TERM_TYPES
 from ..constants.functions import GREL_PARAMETER_PREDICATES
-from ..utils import get_references_in_template, resolve_relative_iris
+from ..utils import parse_template, resolve_relative_iris
 from .model import FNMLExecution, InputBinding, ValueBinding
 
 # The number of a position: 1, 2, ..., without leading zeros.
@@ -86,17 +91,13 @@ def _expand_template(
     columns_alias: str = "",
 ) -> list:
     """Resolve an rml:template against *data* rows, return list of strings."""
-    references = get_references_in_template(template)
-    template   = template.replace("\\{", "{").replace("\\}", "}")
-
     result = pd.Series([""] * len(data), index=data.index)
-    for ref in references:
-        parts  = template.split("{" + ref + "}")
-        values = data[columns_alias + ref].astype(str)
-        result = result + parts[0] + (_iri_safe(values, config) if iri else values)
-        template = ("{" + ref + "}").join(parts[1:])
-    if template:
-        result = result + template
+    for text, is_reference in parse_template(template):
+        if is_reference:
+            values = data[columns_alias + text].astype(str)
+            result = result + (_iri_safe(values, config) if iri else values)
+        else:
+            result = result + text
     return list(result)
 
 
@@ -107,14 +108,16 @@ def _resolve_value_binding(
     columns_alias: str = "",
 ) -> list:
     """Turn one ValueBinding into a per-row value list (non-EXECUTION types)."""
-    if vb.term_type == RML_IRI:
+    if vb.term_type in RML_IRI_TERM_TYPES:
         # an input value map is a term map: an IRI one generates IRIs, so the references of its
-        # template are percent-encoded and a relative IRI is resolved against the base IRI
+        # template are percent-encoded (not those of an rml:UnsafeIRI one) and a relative IRI
+        # is resolved against the base IRI
         if vb.map_type == RML_CONSTANT:
             values = pd.Series([vb.map_value] * len(data), index=data.index, dtype=object)
         elif vb.map_type == RML_TEMPLATE:
             values = pd.Series(
-                _expand_template(data, vb.map_value, iri=True, config=config, columns_alias=columns_alias),
+                _expand_template(data, vb.map_value, iri=vb.term_type == RML_IRI, config=config,
+                                 columns_alias=columns_alias),
                 index=data.index, dtype=object,
             )
         else:
@@ -252,6 +255,8 @@ def _per_row_values(
     """
     The value of a parameter bound by *values* for each row of *data*: the
     value of its single value binding, or the list of the values of them all.
+    The result of a nested execution is in the column named by its id, which
+    has no columns_alias.
     """
     # Filter out EXECUTION bindings — those were already evaluated
     # recursively before this call and the result lives in data columns.

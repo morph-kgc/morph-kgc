@@ -20,7 +20,9 @@ from typing import Any
 
 import pandas as pd
 from ..http import fetch
-from .file import explode_filter_references, is_filter_reference, select_json_objects
+from .file import (
+    explode_filter_references, is_filter_reference, json_object_kept, keep_missing_fields, select_json_objects,
+)
 
 
 def _load_module_from_path(module_name: str, file_path: str):
@@ -79,7 +81,9 @@ def _resolve_header_value(config, raw_value: str) -> str:
     return raw_value
 
 
-def _fetch_http_api(config, rml_rule, references: set[str], rml_mapping) -> pd.DataFrame:
+def _fetch_http_api(
+    config, rml_rule, references: set[str], rml_mapping, keep_missing: set[str] = frozenset(),
+) -> pd.DataFrame:
     source_name = rml_rule.logical_source.value
 
     # Find the matching HTTPAPIEntry
@@ -155,14 +159,14 @@ def _fetch_http_api(config, rml_rule, references: set[str], rml_mapping) -> pd.D
         for json_object in select_json_objects(
             json_data, rml_rule.logical_source.iterator, projections, filter_references
         )
-        if None not in json_object.values()
-           and all(reference.split('.')[0] in json_object for reference in plain_references)
+        if json_object_kept(json_object, plain_references, keep_missing_fields(plain_references, keep_missing))
     ])
 
     # add columns with null values for those references in the mapping rule that are not present in the data file
     missing_references_in_df = list(set(references).difference(set(json_df.columns)))
     json_df[missing_references_in_df] = None
-    json_df.dropna(axis=0, how='any', subset=[r for r in references if r in json_df.columns], inplace=True)
+    json_df.dropna(axis=0, how='any', inplace=True,
+                   subset=[r for r in references if r in json_df.columns and r not in keep_missing])
 
     return explode_filter_references(json_df, filter_references)
 
@@ -177,5 +181,6 @@ class HttpApiAdapter:
         references: set[str],
         python_source: dict | None = None,
         rml_mapping: Any | None = None,
+        keep_missing: set[str] = frozenset(),
     ) -> pd.DataFrame:
-        return _fetch_http_api(config, rml_rule, references, rml_mapping)
+        return _fetch_http_api(config, rml_rule, references, rml_mapping, keep_missing)

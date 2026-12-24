@@ -6,6 +6,8 @@ and partitioning of RML 1.2 mapping rules.
 __author__ = "Julián Arenas-Guerrero"
 __license__ = "Apache-2.0"
 
+import json
+
 from typing import Optional
 
 from collections import defaultdict
@@ -23,8 +25,8 @@ from .model import (
     HTTPAPIHeader,
 )
 from ..functions.model import FNMLExecution, InputBinding, ValueBinding
-from .normalizer import normalize_mapping_graph, validate_mapping
-from .formats.rml import parse_rml_file, normalize_rml_file_graph, uses_legacy_vocabulary
+from .normalizer import normalize_mapping_graph, validate_mapping, mark_record_blank_nodes, get_triples_maps
+from .formats.rml import parse_rml_file, normalize_rml_file_graph, uses_legacy_vocabulary, csv_dialect
 from .formats.r2rml import r2rml_to_rml
 from .formats.yarrrml import load_yarrrml
 from .partitioner import MappingPartitioner
@@ -59,96 +61,88 @@ def retrieve_mappings(config) -> RMLMapping:
 ########################   RML PARSING QUERIES   #############################
 ##############################################################################
 
+# The rules of the mapping, one row per triples map x predicate-object map x
+# predicate map x object map x graph map (x rdf:type). It is the slowest step of
+# parsing a large mapping, so it only matches term map nodes and their
+# expressions: the logical source (its source, query or table, iterator,
+# reference formulation and RML-IO options) and the term types are read from the
+# graph afterwards, once per node (see _LogicalSourceReader and _term_type).
+#
+# A predicate-object map can hold object maps of both kinds, referencing object
+# maps and the others, so they are matched by a UNION: two OPTIONALs binding
+# the same ?object_map would drop the rows of the second kind.
 _RML_PARSING_QUERY = """
     prefix rml: <http://w3id.org/rml/>
-    prefix sd:  <https://w3id.org/okn/o/sd#>
 
     SELECT DISTINCT
-        ?triples_map_id ?triples_map_type
-        ?logical_source_type ?logical_source_value ?iterator ?reference_formulation
-        ?subject_map_type ?subject_map_value ?subject_map ?subject_termtype
-        ?predicate_map_type ?predicate_map_value
-        ?object_map_type ?object_map_value ?object_map ?object_termtype
+        ?triples_map_id ?triples_map_type ?logical_source
+        ?subject_map_type ?subject_map_value ?subject_map
+        ?predicate_map_type ?predicate_map_value ?predicate_map
+        ?object_map_type ?object_map_value ?object_map
         ?lang_datatype ?lang_datatype_map_type ?lang_datatype_map_value
         ?direction_map_type ?direction_map_value
-        ?graph_map_type ?graph_map_value
+        ?graph_map_type ?graph_map_value ?graph_map
 
     WHERE {
-        ?triples_map_id rml:logicalSource ?_source ;
+        ?triples_map_id rml:logicalSource ?logical_source ;
                         a ?triples_map_type .
-
-        OPTIONAL {
-            ?_source ?logical_source_type ?logical_source_value_raw .
-            OPTIONAL { ?logical_source_value_raw sd:name ?logical_source_in_memory_value . }
-            BIND(
-                IF (
-                    BOUND(?logical_source_in_memory_value),
-                    CONCAT("{", STR(?logical_source_in_memory_value), "}"),
-                    STR(?logical_source_value_raw)
-                ) AS ?logical_source_value
-            )
-            FILTER ( ?logical_source_type IN ( rml:source, rml:tableName, rml:query ) ) .
-        }
-        OPTIONAL { ?_source rml:iterator ?iterator . }
-        OPTIONAL { ?_source rml:referenceFormulation ?reference_formulation . }
 
     # Subject -----------------------------------------------------------------------
         ?triples_map_id rml:subjectMap ?subject_map .
         ?subject_map ?subject_map_type ?subject_map_value .
         FILTER ( ?subject_map_type IN (
-            rml:constant, rml:template, rml:reference, rml:functionExecution ) ) .
-        OPTIONAL { ?subject_map rml:termType ?subject_termtype . }
+            rml:constant, rml:template, rml:reference, rml:functionExecution,
+            <RECORD_BLANK_NODE> ) ) .
 
     # Predicate ---------------------------------------------------------------------
         OPTIONAL {
             ?triples_map_id rml:predicateObjectMap ?_pom .
-            ?_pom rml:predicateMap ?_pm .
-            ?_pm  ?predicate_map_type ?predicate_map_value .
+            ?_pom rml:predicateMap ?predicate_map .
+            ?predicate_map ?predicate_map_type ?predicate_map_value .
             FILTER ( ?predicate_map_type IN (
                 rml:constant, rml:template, rml:reference, rml:functionExecution ) ) .
 
     # Object ------------------------------------------------------------------------
             OPTIONAL {
                 ?_pom rml:objectMap ?object_map .
-                ?object_map ?object_map_type ?object_map_value .
-                FILTER ( ?object_map_type IN (
-                    rml:constant, rml:template, rml:reference,
-                    rml:tripleTermMap, rml:functionExecution ) ) .
-                OPTIONAL { ?object_map rml:termType ?object_termtype . }
-                OPTIONAL {
-                    ?object_map ?lang_datatype ?_ld_map .
-                    ?_ld_map ?lang_datatype_map_type ?lang_datatype_map_value .
-                    FILTER ( ?lang_datatype_map_value !=
-                             <http://www.w3.org/2001/XMLSchema#string> ) .
-                    FILTER ( ?lang_datatype_map_type IN (
+                {
+                    ?object_map ?object_map_type ?object_map_value .
+                    FILTER ( ?object_map_type IN (
                         rml:constant, rml:template, rml:reference,
-                        rml:functionExecution ) ) .
-                    FILTER ( ?lang_datatype IN (
-                        rml:languageMap, rml:datatypeMap ) ) .
-                }
-                OPTIONAL {
-                    ?object_map rml:directionMap ?_dir_map .
-                    ?_dir_map ?direction_map_type ?direction_map_value .
-                    FILTER ( ?direction_map_type IN (
-                        rml:constant, rml:template, rml:reference ) ) .
+                        rml:tripleTermMap, rml:functionExecution,
+                        <RECORD_BLANK_NODE> ) ) .
+                    OPTIONAL {
+                        ?object_map ?lang_datatype ?_ld_map .
+                        ?_ld_map ?lang_datatype_map_type ?lang_datatype_map_value .
+                        FILTER ( ?lang_datatype_map_value !=
+                                 <http://www.w3.org/2001/XMLSchema#string> ) .
+                        FILTER ( ?lang_datatype_map_type IN (
+                            rml:constant, rml:template, rml:reference,
+                            rml:functionExecution ) ) .
+                        FILTER ( ?lang_datatype IN (
+                            rml:languageMap, rml:datatypeMap ) ) .
+                    }
+                    OPTIONAL {
+                        ?object_map rml:directionMap ?_dir_map .
+                        ?_dir_map ?direction_map_type ?direction_map_value .
+                        FILTER ( ?direction_map_type IN (
+                            rml:constant, rml:template, rml:reference ) ) .
+                    }
+                } UNION {
+                    ?object_map rml:parentTriplesMap ?object_map_value .
+                    BIND ( rml:parentTriplesMap AS ?object_map_type ) .
                 }
             }
             OPTIONAL {
-                ?_pom rml:objectMap ?object_map .
-                ?object_map rml:parentTriplesMap ?object_map_value .
-                OPTIONAL { ?object_map rml:termType ?object_termtype . }
-                BIND ( rml:parentTriplesMap AS ?object_map_type ) .
-            }
-            OPTIONAL {
-                ?_pom rml:graphMap ?_gm .
-                ?_gm ?graph_map_type ?graph_map_value .
+                ?_pom rml:graphMap ?graph_map .
+                ?graph_map ?graph_map_type ?graph_map_value .
                 FILTER ( ?graph_map_type IN (
                     rml:constant, rml:template, rml:reference,
-                    rml:functionExecution ) ) .
+                    rml:functionExecution, <RECORD_BLANK_NODE> ) ) .
             }
         }
     }
-"""
+""".replace('<RECORD_BLANK_NODE>', f'<{MORPH_RECORD_BLANK_NODE}>')
 
 _RML_JOIN_CONDITION_PARSING_QUERY = """
     prefix rml: <http://w3id.org/rml/>
@@ -157,14 +151,16 @@ _RML_JOIN_CONDITION_PARSING_QUERY = """
     WHERE {
         ?term_map rml:joinCondition ?join_condition .
         # rml:child and rml:parent, or the expression maps rml:childMap and
-        # rml:parentMap of RML-Core (a reference, a template or a constant)
+        # rml:parentMap of RML-Core (a reference, a template, a constant or a
+        # function execution of RML-FNML)
         {
             ?join_condition rml:child ?child_value .
             BIND(rml:reference AS ?child_type)
         } UNION {
             ?join_condition rml:childMap ?_child_map .
             ?_child_map ?child_type ?child_value .
-            FILTER ( ?child_type IN ( rml:reference, rml:template, rml:constant ) ) .
+            FILTER ( ?child_type IN (
+                rml:reference, rml:template, rml:constant, rml:functionExecution ) ) .
         }
         {
             ?join_condition rml:parent ?parent_value .
@@ -172,7 +168,8 @@ _RML_JOIN_CONDITION_PARSING_QUERY = """
         } UNION {
             ?join_condition rml:parentMap ?_parent_map .
             ?_parent_map ?parent_type ?parent_value .
-            FILTER ( ?parent_type IN ( rml:reference, rml:template, rml:constant ) ) .
+            FILTER ( ?parent_type IN (
+                rml:reference, rml:template, rml:constant, rml:functionExecution ) ) .
         }
     }
 """
@@ -304,7 +301,19 @@ def _translate_fnml_to_rml(mapping_graph: rdflib.Graph) -> rdflib.Graph:
                 inner_blanks[0],
             ))
 
+    function_values = set(mapping_graph.objects(None, rdflib.URIRef(FNML_FUNCTION_VALUE)))
     mapping_graph.update(_FNML_DELETE_QUERY)
+    # The delete query keeps the rml:logicalSource of a function value (its source description may be
+    # shared with the calling triples map), and the rml:TriplesMap type a subject map gave it. Left
+    # without subject map and predicate-object maps, the node is no triples map: those two links are
+    # dropped, so that it is not validated as one.
+    for function_value in function_values:
+        if (function_value, rdflib.URIRef(RML_SUBJECT_MAP), None) in mapping_graph \
+                or (function_value, rdflib.URIRef(RML_PREDICATE_OBJECT_MAP), None) in mapping_graph:
+            continue
+        mapping_graph.remove((function_value, rdflib.URIRef(RML_LOGICAL_SOURCE), None))
+        for triples_map_class in (RML_TRIPLES_MAP_CLASS, RML_NON_ASSERTED_TRIPLES_MAP_CLASS):
+            mapping_graph.remove((function_value, rdflib.RDF.type, rdflib.URIRef(triples_map_class)))
     return mapping_graph
 
 
@@ -345,6 +354,31 @@ def _get_join_conditions_dict(join_query_results) -> dict:
     return jc_dict
 
 
+def _check_join_conditions(mapping_graph: rdflib.Graph, jc_dict: dict) -> None:
+    """
+    Raise ``ValueError`` for a join condition that the join condition query does
+    not read: one without a child or a parent, or whose expression map is of a
+    kind not supported. Dropping it would join every record of the child with
+    every record of the parent, or evaluate the parent's subject map on the
+    child's records.
+    """
+    read = {join_condition for conditions in jc_dict.values() for join_condition in conditions}
+    for term_map, join_condition in mapping_graph.subject_objects(rdflib.URIRef(RML_JOIN_CONDITION)):
+        if str(join_condition) in read:
+            continue
+        triples_maps = sorted(
+            str(triples_map)
+            for pom in mapping_graph.subjects(rdflib.URIRef(RML_OBJECT_MAP), term_map)
+            for triples_map in mapping_graph.subjects(rdflib.URIRef(RML_PREDICATE_OBJECT_MAP), pom)
+        ) or [str(term_map)]
+        raise ValueError(
+            f'A join condition of triples map(s) {", ".join(map(repr, triples_maps))} has no '
+            'supported child or parent: give it rml:child and rml:parent, or rml:childMap and '
+            'rml:parentMap with an rml:reference, rml:template, rml:constant or '
+            'rml:functionExecution.'
+        )
+
+
 def _build_join_conditions(join_dict_entry) -> list[JoinCondition]:
     if not join_dict_entry:
         return []
@@ -358,6 +392,59 @@ def _build_join_conditions(join_dict_entry) -> list[JoinCondition]:
 ##############################################################################
 # Graph → RMLMapping conversion
 ##############################################################################
+
+def _function_return(mapping_graph, term_map) -> str:
+    """
+    The output a function-valued term map selects with rml:returnMap
+    (rml:return), or '' when it selects none (the first output). PR #419
+    """
+    return_maps = list(mapping_graph.objects(term_map, rdflib.URIRef(RML_RETURN_MAP)))
+    if not return_maps:
+        return ""
+    if len(return_maps) > 1:
+        raise ValueError(
+            f"Term map {str(term_map)!r} has {len(return_maps)} rml:returnMap: a "
+            "function-valued term map selects a single output of its function."
+        )
+    output = mapping_graph.value(return_maps[0], rdflib.URIRef(RML_CONSTANT))
+    if output is None:
+        raise ValueError(
+            f"The rml:returnMap of term map {str(term_map)!r} is not constant-valued: "
+            "it must name an output of the function, as in `rml:return <output IRI>`."
+        )
+    return str(output)
+
+
+def _split_function_executions_by_return(mapping_graph: rdflib.Graph) -> tuple[rdflib.Graph, dict[str, str]]:
+    """
+    Give every function execution a single output to take its result from.
+
+    rml:return sits on the term maps executing a function (rml:functionExecution),
+    not on the execution: an execution executed by term maps selecting different
+    outputs is copied, so that each copy is executed by the term maps selecting
+    one of them. PR #419
+
+    Returns the graph and, for every copy, the execution of the mapping it was
+    copied from, which errors name.
+    """
+    execution_property = rdflib.URIRef(RML_EXECUTION)
+    executions: dict = defaultdict(lambda: defaultdict(list))
+    for term_map, execution in list(mapping_graph.subject_objects(execution_property)):
+        executions[execution][_function_return(mapping_graph, term_map)].append(term_map)
+
+    origins: dict[str, str] = {}
+    for execution, by_return in executions.items():
+        # the term maps selecting the first output (in IRI order) keep the execution
+        for output in sorted(by_return)[1:]:
+            copy = rdflib.BNode()
+            origins[str(copy)] = str(execution)
+            for predicate, object_ in list(mapping_graph.predicate_objects(execution)):
+                mapping_graph.add((copy, predicate, object_))
+            for term_map in by_return[output]:
+                mapping_graph.remove((term_map, execution_property, execution))
+                mapping_graph.add((term_map, execution_property, copy))
+    return mapping_graph, origins
+
 
 def _parse_fnml_execution(
     mapping_graph,
@@ -398,10 +485,23 @@ def _parse_fnml_execution(
             f"Execution {execution_id!r} has no function IRI."
         )
 
+    # after _split_function_executions_by_return, every term map executing it
+    # selects the same output
+    outputs = {
+        _function_return(mapping_graph, term_map)
+        for term_map in mapping_graph.subjects(rdflib.URIRef(RML_EXECUTION), execution_node)
+    }
+    if len(outputs) > 1:
+        raise ValueError(
+            f"Execution {execution_id!r} is executed by term maps selecting different "
+            f"outputs (rml:return): {', '.join(sorted(o or '(first output)' for o in outputs))}."
+        )
+
     execution = FNMLExecution(
         execution_id=execution_id,
         function_iri=str(function_iri),
         inputs=[],
+        return_iri=outputs.pop() if outputs else "",
     )
 
     cache[execution_id] = execution
@@ -504,6 +604,153 @@ def _parse_fnml_value_map(
     )
 
 
+##############################################################################
+# RML-IO source options
+##############################################################################
+
+_VALID_ENCODINGS = (RML_UTF8, RML_UTF16)
+_VALID_COMPRESSIONS = (
+    RML_COMPRESSION_NONE, RML_COMPRESSION_GZIP, RML_COMPRESSION_ZIP,
+    RML_COMPRESSION_TAR_XZ, RML_COMPRESSION_TAR_GZ,
+)
+
+
+def _get_single_source_option(mapping_graph, nodes, option, valid_values, triples_map_id) -> Optional[str]:
+    """The value of a single-valued source option (rml:encoding, rml:compression), checked."""
+    values = {str(v) for node in nodes for v in mapping_graph.objects(node, rdflib.URIRef(option))}
+    if not values:
+        return None
+    if len(values) > 1:
+        raise ValueError(
+            f'The logical source of triples map {triples_map_id} has several values for '
+            f'<{option}>: {sorted(values)}. Give exactly one.'
+        )
+    value = values.pop()
+    if value not in valid_values:
+        raise ValueError(
+            f'The logical source of triples map {triples_map_id} has the unsupported value '
+            f'{value!r} for <{option}>. Supported values: {", ".join(valid_values)}.'
+        )
+    return value
+
+
+def _get_logical_source_options(mapping_graph, logical_source_node, triples_map_id) -> dict[str, str]:
+    """
+    The RML-IO options of a logical source, as the LogicalSource fields they fill:
+
+    - ``rml:null``, ``rml:encoding`` and ``rml:compression`` of its source
+      description (``formats/rml.py`` moves them to the logical source when it
+      replaces a path description by its path; other descriptions keep them);
+    - the ``rml:namespace`` declarations of an ``rml:XPathReferenceFormulation``
+      given as a resource of its own: the source is then read as XPath;
+    - the CSVW dialect of a ``csvw:Table`` source (``formats/rml.py`` links it
+      to the logical source).
+
+    Options that are absent are left out of the dict.
+    """
+    options: dict[str, str] = {}
+    if logical_source_node is None:
+        return options
+
+    nodes = [logical_source_node] + [
+        source for source in mapping_graph.objects(logical_source_node, rdflib.URIRef(RML_SOURCE))
+        if not isinstance(source, rdflib.Literal)
+    ]
+
+    null_values = {str(v) for node in nodes for v in mapping_graph.objects(node, rdflib.URIRef(RML_NULL))}
+    if null_values:
+        options['null_values'] = json.dumps(sorted(null_values))
+    encoding = _get_single_source_option(mapping_graph, nodes, RML_ENCODING, _VALID_ENCODINGS, triples_map_id)
+    if encoding:
+        options['encoding'] = encoding
+    compression = _get_single_source_option(
+        mapping_graph, nodes, RML_COMPRESSION, _VALID_COMPRESSIONS, triples_map_id)
+    if compression:
+        options['compression'] = compression
+    dialect = csv_dialect(mapping_graph, nodes, triples_map_id)  # of a csvw:Table source
+    if dialect:
+        options['csv_dialect'] = dialect
+
+    reference_formulation = mapping_graph.value(logical_source_node, rdflib.URIRef(RML_REFERENCE_FORMULATION))
+    if reference_formulation is not None and reference_formulation != rdflib.URIRef(RML_XPATH):
+        declarations = list(mapping_graph.objects(reference_formulation, rdflib.URIRef(RML_NAMESPACE_PROPERTY)))
+        is_xpath = (reference_formulation, rdflib.RDF.type,
+                    rdflib.URIRef(RML_XPATH_REFERENCE_FORMULATION_CLASS)) in mapping_graph
+        if is_xpath or declarations:
+            options['reference_formulation'] = RML_XPATH
+        namespaces: dict[str, str] = {}
+        for declaration in declarations:
+            prefix = mapping_graph.value(declaration, rdflib.URIRef(RML_NAMESPACE_PREFIX))
+            url = mapping_graph.value(declaration, rdflib.URIRef(RML_NAMESPACE_URL))
+            if prefix is None or url is None:
+                raise ValueError(
+                    f'An rml:namespace of the reference formulation of triples map {triples_map_id} '
+                    f'lacks rml:namespacePrefix or rml:namespaceURL.'
+                )
+            if namespaces.get(str(prefix), str(url)) != str(url):
+                raise ValueError(
+                    f'The reference formulation of triples map {triples_map_id} declares the namespace '
+                    f'prefix {str(prefix)!r} twice, with different URLs.'
+                )
+            namespaces[str(prefix)] = str(url)
+        if namespaces:
+            options['xpath_namespaces'] = json.dumps(namespaces, sort_keys=True)
+
+    return options
+
+
+def _get_logical_source_descriptions(mapping_graph, logical_source_node, triples_map_id) -> list[dict]:
+    """
+    The descriptions of a logical source, as the LogicalSource fields they fill
+    (but ``config_section_name`` and ``format_``): one per value of its source,
+    iterator and reference formulation (there is normally one of each).
+
+    Its source is its ``rml:query`` when it has one (an ``rml:source`` next to
+    it names the database or the files the query reads, it is not read on its
+    own), else its ``rml:source`` or ``rml:tableName``. The ``sd:name`` of an
+    in-memory source is written ``{name}``.
+    """
+    queries = sorted(str(q) for q in mapping_graph.objects(logical_source_node, rdflib.URIRef(RML_QUERY)))
+    if queries:
+        sources = [(RML_QUERY, query) for query in queries]
+    else:
+        sources = []
+        for value_type in (RML_SOURCE, RML_TABLE_NAME):
+            for value in mapping_graph.objects(logical_source_node, rdflib.URIRef(value_type)):
+                in_memory_name = mapping_graph.value(value, rdflib.URIRef(SD_NAME))
+                sources.append((value_type, f'{{{in_memory_name}}}' if in_memory_name is not None else str(value)))
+        sources.sort()
+    if not sources:
+        raise ValueError(
+            f'The logical source of triples map {triples_map_id!r} has no rml:source, '
+            f'rml:query or rml:tableName.'
+        )
+
+    options = _get_logical_source_options(mapping_graph, logical_source_node, triples_map_id)
+    iterators = sorted(
+        str(i) for i in mapping_graph.objects(logical_source_node, rdflib.URIRef(RML_ITERATOR))) or [None]
+    reference_formulations = [options['reference_formulation']] if 'reference_formulation' in options else (
+        sorted(str(r) for r in mapping_graph.objects(
+            logical_source_node, rdflib.URIRef(RML_REFERENCE_FORMULATION))) or [None])
+
+    return [
+        {
+            'value_type': value_type,
+            'value': value,
+            'iterator': iterator,
+            'reference_formulation': reference_formulation,
+            'null_values': options.get('null_values'),
+            'encoding': options.get('encoding'),
+            'compression': options.get('compression'),
+            'xpath_namespaces': options.get('xpath_namespaces'),
+            'csv_dialect': options.get('csv_dialect'),
+        }
+        for value_type, value in sources
+        for iterator in iterators
+        for reference_formulation in reference_formulations
+    ]
+
+
 def _graph_to_rml_mapping(
     mapping_graph: rdflib.Graph,
     section_name: str,
@@ -514,60 +761,74 @@ def _graph_to_rml_mapping(
     All three result sets (RML rules, FNML entries, HTTP-API entries) are
     built as typed dataclass instances.
     """
+    mapping_graph, execution_origins = _split_function_executions_by_return(mapping_graph)
     rml_qr  = mapping_graph.query(_RML_PARSING_QUERY)
     join_qr = mapping_graph.query(_RML_JOIN_CONDITION_PARSING_QUERY)
 
     jc_dict = _get_join_conditions_dict(join_qr)
+    _check_join_conditions(mapping_graph, jc_dict)
 
     # ── RML rules ─────────────────────────────────────────────────────────
     rules: list[RMLRule] = []
+    logical_sources: dict = {}  # logical source node -> its descriptions
+    term_types: dict = {}  # term map node -> its rml:termType, or None
+
+    def term_type(term_map_node) -> Optional[str]:
+        if term_map_node not in term_types:
+            value = mapping_graph.value(term_map_node, rdflib.URIRef(RML_TERM_TYPE))
+            term_types[term_map_node] = str(value) if value is not None else None
+        return term_types[term_map_node]
+
     for row in rml_qr.bindings:
         s = _str_row(row)
+        triples_map_id = _req(s, 'triples_map_id')
+        logical_source_node = row.get('logical_source')
+        if logical_source_node not in logical_sources:
+            logical_sources[logical_source_node] = _get_logical_source_descriptions(
+                mapping_graph, logical_source_node, triples_map_id)
 
-        rules.append(RMLRule(
-            triples_map_id   = _req(s, 'triples_map_id'),
-            triples_map_type = _req(s, 'triples_map_type'),
-            logical_source=LogicalSource(
-                format_                    = '',   # resolved later in _complete_source_types
-                value_type                 = _req(s, 'logical_source_type'),
-                value                      = _req(s, 'logical_source_value'),
-                config_section_name        = section_name,
-                iterator                   = s.get('iterator'),
-                reference_formulation    = s.get('reference_formulation'),
-            ),
-            subject=TermMap(
-                map_type       = _req(s, 'subject_map_type'),
-                map_value      = _req(s, 'subject_map_value'),
-                term_type      = s.get('subject_termtype'),
-                join_conditions= _build_join_conditions(
-                    jc_dict.get(row.get('subject_map'))
+        for description in logical_sources[logical_source_node]:
+            rules.append(RMLRule(
+                triples_map_id   = triples_map_id,
+                triples_map_type = _req(s, 'triples_map_type'),
+                logical_source=LogicalSource(
+                    format_             = '',   # resolved later in _complete_source_types
+                    config_section_name = section_name,
+                    **description,
                 ),
-            ),
-            predicate=TermMap(
-                map_type  = _req(s, 'predicate_map_type'),
-                map_value = _req(s, 'predicate_map_value'),
-                term_type = RML_IRI,
-            ) if s.get('predicate_map_type') else None,
-            #  use underscore to avoid using the bare name object which is a Python built-in type
-            object_=TermMap(
-                map_type              = _req(s, 'object_map_type'),
-                map_value             = _req(s, 'object_map_value'),
-                term_type             = s.get('object_termtype'),
-                join_conditions       = _build_join_conditions(
-                    jc_dict.get(row.get('object_map'))
+                subject=TermMap(
+                    map_type       = _req(s, 'subject_map_type'),
+                    map_value      = _req(s, 'subject_map_value'),
+                    term_type      = term_type(row.get('subject_map')),
+                    join_conditions= _build_join_conditions(
+                        jc_dict.get(row.get('subject_map'))
+                    ),
                 ),
-                lang_datatype         = s.get('lang_datatype'),
-                lang_datatype_map_type= s.get('lang_datatype_map_type'),
-                lang_datatype_map_value=s.get('lang_datatype_map_value'),
-                direction_map_type    = s.get('direction_map_type'),
-                direction_map_value   = s.get('direction_map_value'),
-            ) if s.get('object_map_type') else None,
-            graph=TermMap(
-                map_type  = _req(s, 'graph_map_type'),
-                map_value = _req(s, 'graph_map_value'),
-                term_type = RML_IRI,
-            ) if s.get('graph_map_type') else None,
-        ))
+                predicate=TermMap(
+                    map_type  = _req(s, 'predicate_map_type'),
+                    map_value = _req(s, 'predicate_map_value'),
+                    term_type = term_type(row.get('predicate_map')) or RML_IRI,
+                ) if s.get('predicate_map_type') else None,
+                #  use underscore to avoid using the bare name object which is a Python built-in type
+                object_=TermMap(
+                    map_type              = _req(s, 'object_map_type'),
+                    map_value             = _req(s, 'object_map_value'),
+                    term_type             = term_type(row.get('object_map')),
+                    join_conditions       = _build_join_conditions(
+                        jc_dict.get(row.get('object_map'))
+                    ),
+                    lang_datatype         = s.get('lang_datatype'),
+                    lang_datatype_map_type= s.get('lang_datatype_map_type'),
+                    lang_datatype_map_value=s.get('lang_datatype_map_value'),
+                    direction_map_type    = s.get('direction_map_type'),
+                    direction_map_value   = s.get('direction_map_value'),
+                ) if s.get('object_map_type') else None,
+                graph=TermMap(
+                    map_type  = _req(s, 'graph_map_type'),
+                    map_value = _req(s, 'graph_map_value'),
+                    term_type = term_type(row.get('graph_map')) or RML_IRI,
+                ) if s.get('graph_map_type') else None,
+            ))
 
     # ── FNML executions ───────────────────────────────────────────────────
     # The execution registry holds the (possibly nested) FNMLExecution objects.
@@ -616,6 +877,7 @@ def _graph_to_rml_mapping(
         rules=rules,
         fnml_executions=fnml_executions,
         http_api_entries=http_api_entries,
+        execution_origins=execution_origins,
     )
 
 
@@ -649,7 +911,8 @@ def _get_term_map_identity(term_map: Optional[TermMap]) -> Optional[tuple]:
         term_map.direction_map_type,
         term_map.direction_map_value,
         tuple(sorted(
-            (jc.child_value, jc.parent_value) for jc in term_map.join_conditions
+            (jc.child_type, jc.child_value, jc.parent_type, jc.parent_value)
+            for jc in term_map.join_conditions
         )),
     )
 
@@ -670,6 +933,18 @@ def _get_logical_source_identity(logical_source: LogicalSource) -> tuple:
         logical_source.value,
         logical_source.iterator,
         logical_source.reference_formulation,
+        *_get_logical_source_options_identity(logical_source),
+    )
+
+
+def _get_logical_source_options_identity(logical_source: LogicalSource) -> tuple:
+    """The RML-IO options of a logical source, which change the data read from it."""
+    return (
+        logical_source.null_values,
+        logical_source.encoding,
+        logical_source.compression,
+        logical_source.xpath_namespaces,
+        logical_source.csv_dialect,
     )
 
 
@@ -723,6 +998,8 @@ class MappingParser:
         self.config = config
         # mapping file -> whether it uses the legacy RML or the R2RML vocabulary
         self.legacy_mapping_files: dict[str, bool] = {}
+        # the triples maps of the mapping graphs of all the data source sections
+        self.triples_maps: set[str] = set()
 
     def __str__(self):
         return str([str(r) for r in self.rml_mapping.rules])
@@ -740,6 +1017,22 @@ class MappingParser:
         self._infer_datatypes()
         self.validate_mappings()
         LOGGER.info(f'{len(self.rml_mapping)} mapping rules retrieved.')
+        if not self.rml_mapping.rules:
+            if self.triples_maps:
+                # validate_mapping rejects the triples maps that give no rules
+                # (no logical source or subject map), so this is not expected
+                raise ValueError(
+                    f'The triples maps {", ".join(map(repr, sorted(self.triples_maps)))} '
+                    'give no mapping rules. Check their logical sources and subject maps.'
+                )
+            # empty mapping files, YARRRML documents without mappings: nothing
+            # to partition nor to materialize
+            LOGGER.warning(
+                'The mappings of the configuration (data source sections '
+                f'{", ".join(map(repr, self.config.get_data_sources_sections())) or "none"}) '
+                'give no mapping rules: the knowledge graph is empty.'
+            )
+            return self.rml_mapping
         MappingPartitioner(self.rml_mapping, self.config).partition_mappings()
         return self.rml_mapping
 
@@ -753,13 +1046,16 @@ class MappingParser:
             self.rml_mapping.rules.extend(partial.rules)
             self.rml_mapping.fnml_executions.update(partial.fnml_executions)
             self.rml_mapping.http_api_entries.extend(partial.http_api_entries)
+            self.rml_mapping.execution_origins.update(partial.execution_origins)
 
     def _parse_data_source_mapping_files(self, section_name: str) -> RMLMapping:
         g, declaring_files = self._load_mapping_graph(section_name)
         g = r2rml_to_rml(g)
         g = normalize_mapping_graph(g)
         g = _translate_fnml_to_rml(g)
+        g = mark_record_blank_nodes(g)
         g = validate_mapping(g)
+        self.triples_maps.update(str(triples_map) for triples_map in get_triples_maps(g))
         mapping = _graph_to_rml_mapping(g, section_name)
         # The files declaring each triples map, which the reconciliation report
         # names (a triples map may be declared across several files of the section).
@@ -778,18 +1074,26 @@ class MappingParser:
         """
         g = rdflib.Graph()
         declaring_files: dict[str, set[str]] = {}
-        for f in self.config.get_mappings_files(section_name):
-            if f.endswith(('.yarrrml', '.yml', '.yaml')):
-                file_graph = load_yarrrml(f)
-                self.legacy_mapping_files[f] = uses_legacy_vocabulary(file_graph)
-            else:
-                file_graph = parse_rml_file(f)
-                # decided before the legacy predicates are rewritten
-                self.legacy_mapping_files[f] = uses_legacy_vocabulary(file_graph)
-                file_graph = normalize_rml_file_graph(file_graph, f)
-            for subject in set(file_graph.subjects()):
-                declaring_files.setdefault(str(subject), set()).add(f)
-            g += file_graph
+        # rdflib normalizes the lexical form of typed literals it parses
+        # ("1.50"^^xsd:double becomes "1.5", "+12"^^xsd:integer becomes "12"),
+        # but a constant term gives the literal written in the mapping (Y7)
+        normalize_literals = rdflib.NORMALIZE_LITERALS
+        rdflib.NORMALIZE_LITERALS = False
+        try:
+            for f in self.config.get_mappings_files(section_name):
+                if f.endswith(('.yarrrml', '.yml', '.yaml')):
+                    file_graph = load_yarrrml(f)
+                    self.legacy_mapping_files[f] = uses_legacy_vocabulary(file_graph)
+                else:
+                    file_graph = parse_rml_file(f)
+                    # decided before the legacy predicates are rewritten
+                    self.legacy_mapping_files[f] = uses_legacy_vocabulary(file_graph)
+                    file_graph = normalize_rml_file_graph(file_graph, f)
+                for subject in set(file_graph.subjects()):
+                    declaring_files.setdefault(str(subject), set()).add(f)
+                g += file_graph
+        finally:
+            rdflib.NORMALIZE_LITERALS = normalize_literals
         return g, declaring_files
 
     # ------------------------------------------------------------------
@@ -801,6 +1105,9 @@ class MappingParser:
         self._complete_rml_source_with_config_file_paths()
         self._complete_source_types()
         self._remove_delimiters_from_mappings()
+        # before the self-join removal, which copies the subject map of the
+        # parent, key included
+        self._assign_record_blank_node_keys()
         self._remove_self_joins_no_condition()
 
     def _drop_duplicates(self):
@@ -903,10 +1210,17 @@ class MappingParser:
                 ]
                 if not parent_rules:
                     continue
+                if len({_get_logical_source_identity(r.logical_source) for r in parent_rules}) > 1:
+                    # several sources (or iterators...) of the parent: the
+                    # referencing object map joins the records of all of them
+                    continue
                 parent = parent_rules[0]
                 if rule.logical_source.value != parent.logical_source.value:
                     continue
                 if str(rule.logical_source.iterator) != str(parent.logical_source.iterator):
+                    continue
+                if _get_logical_source_options_identity(rule.logical_source) != \
+                        _get_logical_source_options_identity(parent.logical_source):
                     continue
 
                 jcs    = rule.object_.join_conditions
@@ -928,6 +1242,32 @@ class MappingParser:
                     rule.object_.map_value       = parent.subject.map_value
                     rule.object_.term_type       = parent.subject.term_type
                     rule.object_.join_conditions = []
+
+    def _assign_record_blank_node_keys(self):
+        """
+        Replace the value of every blank-node term map without expression (the
+        term map node, see ``mark_record_blank_nodes``) by a short key, unique
+        in the mapping for each term map and triples map: its blank nodes are
+        labelled with that key and the position of the record, so that those of
+        different term maps never share a label, nor those of a term map node
+        shared by several triples maps, whose records are different (ENG-2).
+        The rules of a triples map (one per predicate-object map) share its
+        keys, and so do the referencing object maps evaluating the subject map
+        of their parent (the parent's rule, or a copy of it made afterwards by
+        ``_remove_self_joins_no_condition``).
+        """
+        term_maps = [
+            (rule.triples_map_id, term_map)
+            for rule in self.rml_mapping.rules
+            for term_map in (rule.subject, rule.object_, rule.graph)
+            if term_map is not None and term_map.map_type == MORPH_RECORD_BLANK_NODE
+        ]
+        keys = {
+            identity: str(key)
+            for key, identity in enumerate(sorted({(tm.map_value, tm_id) for tm_id, tm in term_maps}))
+        }
+        for triples_map_id, term_map in term_maps:
+            term_map.map_value = keys[(term_map.map_value, triples_map_id)]
 
     def _infer_datatypes(self):
         """
@@ -974,7 +1314,9 @@ class MappingParser:
         KG-Construct CG: the references of legacy RML and R2RML mappings give
         simple literals. The datatype is decided per reference, not per value:
         one value of the reference in the source that is not an integer gives
-        simple literals for all of them.
+        simple literals for all of them. Values that are dropped as missing (the
+        ``rml:null`` values of the source and the ``na_values`` of the
+        configuration) give no literal, so they do not count.
         """
         from jsonpath import JSONPath
         from ..source.file import load_json_source, json_reference_values
@@ -990,7 +1332,9 @@ class MappingParser:
             files = [f for f in (rule.mapping_files or '').split('\n') if f]
             if not files or any(self.legacy_mapping_files.get(f, False) for f in files):
                 continue
-            candidates[(str(rule.logical_source.value), str(rule.logical_source.iterator))].append(rule)
+            candidates[(str(rule.logical_source.value), str(rule.logical_source.iterator),
+                        rule.logical_source.encoding, rule.logical_source.compression,
+                        rule.logical_source.null_values)].append(rule)
 
         # each JSON source is parsed once, and the values of each reference are
         # looked at on their own: read together, a record missing one reference
@@ -1002,6 +1346,11 @@ class MappingParser:
                 records = JSONPath(rules[0].logical_source.iterator).parse(load_json_source(rules[0]))
             except Exception:
                 continue
+            # the values that load_data drops as missing, compared as it does, as strings;
+            # None (a reference without value) still counts: it turns integers into floats
+            missing = set(self.config.na_values or [])
+            if rules[0].logical_source.null_values:
+                missing.update(json.loads(rules[0].logical_source.null_values))
             is_integer: dict[str, bool] = {}
             for rule in rules:
                 reference = rule.object_.map_value
@@ -1010,6 +1359,7 @@ class MappingParser:
                         values = json_reference_values(records, reference)
                     except Exception:
                         values = []
+                    values = [value for value in values if value is None or str(value) not in missing]
                     # bool is a subclass of int, but JSON true is not an integer
                     is_integer[reference] = bool(values) and all(type(value) is int for value in values)
                 if is_integer[reference]:
@@ -1054,6 +1404,90 @@ class MappingParser:
 
         self._validate_triple_term_maps()
         self._validate_direction_maps()
+        self._validate_function_returns()
+        self._validate_record_blank_nodes()
+
+    def _validate_function_returns(self):
+        """
+        Check that the output each function execution selects (rml:return) is
+        one its function declares, before any data is read. A function that is
+        unknown here (or declares no output) is left to execution. PR #419
+        """
+        from ..functions.registry import FunctionRegistry
+
+        executions = self.rml_mapping.fnml_executions
+        origins = self.rml_mapping.execution_origins
+        for execution in executions.values():
+            if not execution.return_iri:
+                continue
+            registered = FunctionRegistry.try_get(execution.function_iri, self.config)
+            if registered is None:
+                continue
+            # the error names the execution of the mapping (not the copy made for
+            # its rml:return) and the triples maps executing it, ENG-7
+            execution_id = origins.get(execution.execution_id, execution.execution_id)
+            try:
+                registered.output_position(execution.return_iri, execution_id)
+            except ValueError as error:
+                triples_maps = sorted(self._triples_maps_executing(execution.execution_id))
+                raise ValueError(
+                    f'{error} It is executed in triples map(s) {", ".join(map(repr, triples_maps))}.'
+                ) from None
+
+    def _triples_maps_executing(self, execution_id: str) -> set[str]:
+        """The triples maps with a term map executing *execution_id*, directly or nested."""
+        executions = self.rml_mapping.fnml_executions
+
+        def executes(top_execution_id: str, visited: set) -> bool:
+            if top_execution_id == execution_id:
+                return True
+            execution = executions.get(top_execution_id)
+            if execution is None or top_execution_id in visited:
+                return False
+            visited.add(top_execution_id)
+            return any(
+                value.nested_execution is not None
+                and executes(value.nested_execution.execution_id, visited)
+                for input_binding in execution.inputs for value in input_binding.values
+            )
+
+        return {
+            rule.triples_map_id
+            for rule in self.rml_mapping.rules
+            for term_map in (rule.subject, rule.predicate, rule.object_, rule.graph)
+            if term_map is not None and term_map.map_type == RML_EXECUTION
+            and executes(term_map.map_value, set())
+        }
+
+    def _validate_record_blank_nodes(self):
+        """
+        A blank-node term map without expression gives a new blank node for
+        every record of the logical source, the same one in every rule of the
+        triples map: the record is identified by its position in the source, so
+        the source must give its records in a stable order. Files and in-memory
+        data do; database tables and queries, rml:query views and HTTP APIs
+        do not.
+        """
+        for rule in self.rml_mapping.rules:
+            if not any(
+                term_map is not None and term_map.map_type == MORPH_RECORD_BLANK_NODE
+                for term_map in (rule.subject, rule.object_, rule.graph)
+            ):
+                continue
+            logical_source = rule.logical_source
+            if logical_source.value_type != RML_QUERY and (
+                logical_source.format_ in FILE_SOURCE_TYPES
+                or logical_source.format_ in IN_MEMORY_TYPES
+            ):
+                continue
+            raise ValueError(
+                f'Triples map {rule.triples_map_id!r} has a blank-node term map without '
+                f'expression (rml:termType rml:BlankNode alone), which generates a new '
+                f'blank node for every record, but its logical source (data source '
+                f'{logical_source.config_section_name!r}) has no stable record order: '
+                f'only files and in-memory data are supported. Give the term map a '
+                f'template or a reference that identifies the record.'
+            )
 
     def _validate_triple_term_maps(self):
         """

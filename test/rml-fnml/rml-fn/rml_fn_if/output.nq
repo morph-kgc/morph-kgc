@@ -1,0 +1,5 @@
+<http://example.org/1> <http://example.org/language> "English" .
+<http://example.org/2> <http://example.org/language> "Other: es" .
+<http://example.org/1> <http://example.org/nickname> "Al" .
+<http://example.org/1> <http://example.org/always> "always" .
+<http://example.org/2> <http://example.org/always> "always" .

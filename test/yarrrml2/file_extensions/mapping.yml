@@ -1,0 +1,22 @@
+# a file without referenceFormulation whose extension is not .csv, .json or .xml gets no reference
+# formulation, and Morph-KGC detects its type from the extension, as in 2.11.0 (PR #419)
+prefixes:
+  ex: http://example.com/
+sources:
+  workbook:
+    access: people.xlsx
+mappings:
+  parquet:
+    sources:
+      access: people.parquet
+    s: ex:parquet/$(id)
+    po: [[ex:name, $(name)]]
+  excel:
+    sources: workbook
+    s: ex:excel/$(id)
+    po: [[ex:name, $(name)]]
+  tsv:
+    sources:
+      - access: people.tsv
+    s: ex:tsv/$(id)
+    po: [[ex:name, $(name)]]

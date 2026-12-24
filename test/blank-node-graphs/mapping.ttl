@@ -1,0 +1,22 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# Graph maps with rml:termType rml:BlankNode: the same value gives the same
+# blank node as graph name.
+<http://example.com/base/TriplesMap1> a rml:TriplesMap ;
+  rml:logicalSource [
+      rml:source [ a rml:RelativePathSource ; rml:root rml:MappingDirectory ; rml:path "data.csv" ] ;
+      rml:referenceFormulation rml:CSV
+    ] ;
+  rml:subjectMap [ rml:template "http://example.com/{id}" ; rml:class ex:Person ] ;
+  rml:predicateObjectMap [
+      rml:predicate ex:name ;
+      rml:objectMap [ rml:reference "name" ] ;
+      rml:graphMap [ rml:template "dept-{dept}" ; rml:termType rml:BlankNode ]
+    ] ,
+    [
+      rml:predicate ex:dept ;
+      rml:objectMap [ rml:reference "dept" ] ;
+      rml:graphMap [ rml:reference "dept" ; rml:termType rml:BlankNode ] ;
+      rml:graph ex:Departments
+    ] .

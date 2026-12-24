@@ -1,0 +1,20 @@
+# remote sources are read from their URL, written as a plain rml:source (PR #419)
+# PORT is replaced by the port of the local HTTP server of the test
+prefixes:
+  ex: http://example.com/
+sources:
+  remote: http://127.0.0.1:PORT/people.csv~csv
+mappings:
+  shortcut:
+    sources: http://127.0.0.1:PORT/people.csv~csv
+    s: ex:shortcut/$(id)
+    po: [[ex:name, $(name)]]
+  access:
+    sources:
+      access: http://127.0.0.1:PORT/people.csv
+    s: ex:access/$(id)
+    po: [[ex:name, $(name)]]
+  named:
+    sources: remote
+    s: ex:named/$(id)
+    po: [[ex:name, $(name)]]

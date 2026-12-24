@@ -1,0 +1,24 @@
+# YARRRML 2 join conditions: [child expression, parent expression] pairs (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    po:
+      - p: ex:worksOn
+        o:
+          mapping: project
+          condition: [$(pid), $(pid)]
+      - p: ex:collaboratesWith
+        o:
+          - mapping: [project, partner]
+            conditions:
+              - [$(pid), $(pid)]
+              - [$(cc), $(cc)]
+  project:
+    sources: projects.csv~csv
+    s: ex:project/$(pid)
+  partner:
+    sources: partners.csv~csv
+    s: ex:partner/$(pid)

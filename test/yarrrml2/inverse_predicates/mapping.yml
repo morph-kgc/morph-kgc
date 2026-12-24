@@ -1,0 +1,30 @@
+# the conditions of a predicate-object combination and of a mapping hold for its inverse triples too
+# (PR #419)
+prefixes:
+  ex: http://example.com/
+  grel: http://users.ugent.be/~bjdmeest/function/grel.ttl#
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    po:
+      - p: ex:knows
+        i: ex:knownBy
+        o: ex:$(friend)
+        condition:
+          function: grel:string_startsWith
+          parameters:
+            - [grel:valueParameter, $(name)]
+            - [grel:string_sub, A]
+  filtered:
+    sources: people.csv~csv
+    s: ex:filtered/$(id)
+    condition:
+      function: grel:string_startsWith
+      parameters:
+        - [grel:valueParameter, $(name)]
+        - [grel:string_sub, B]
+    po:
+      - p: ex:likes
+        i: ex:likedBy
+        o: ex:$(friend)

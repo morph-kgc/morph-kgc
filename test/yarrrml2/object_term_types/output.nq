@@ -1,0 +1,13 @@
+<http://example.com/person/1> <http://example.com/template> <http://example.com/page/alice> .
+<http://example.com/person/1> <http://example.com/prefixedConstant> <http://example.com/Thing> .
+<http://example.com/person/1> <http://example.com/writtenOutConstant> <http://other.example.org/x> .
+<http://example.com/person/1> <http://example.com/literalConstant> "some text" .
+<http://example.com/person/1> <http://example.com/colonConstant> "note: not an IRI" .
+<http://example.com/person/1> <http://example.com/reference> "Alice" .
+<http://example.com/person/1> <http://example.com/templateWithLanguage> "http://example.com/page/alice"@en .
+<http://example.com/person/1> <http://example.com/number> "5"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/person/1> <http://example.com/forcedLiteral> "http://example.com/page/alice" .
+<http://example.com/person/1> <http://example.com/forcedIri> <http://alice.example.org/> .
+<http://example.com/person/1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Person> .
+<http://example.com/person/1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/Agent> .
+<http://example.com/person/1> <http://example.com/function> "ALICE" .

@@ -1,0 +1,3 @@
+# a document without mappings gives no rules, with a warning
+prefixes:
+  ex: http://example.com/

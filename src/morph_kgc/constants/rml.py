@@ -59,6 +59,29 @@ RML_ROOT                       = f"{RML_NAMESPACE}root"
 RML_CURRENT_WORKING_DIRECTORY  = f"{RML_NAMESPACE}CurrentWorkingDirectory"
 RML_MAPPING_DIRECTORY          = f"{RML_NAMESPACE}MappingDirectory"
 
+# ── RML-IO source options ─────────────────────────────────────────────────────
+RML_ENCODING    = f"{RML_NAMESPACE}encoding"
+RML_COMPRESSION = f"{RML_NAMESPACE}compression"
+RML_NULL        = f"{RML_NAMESPACE}null"
+
+# rml:encoding values
+RML_UTF8  = f"{RML_NAMESPACE}UTF-8"
+RML_UTF16 = f"{RML_NAMESPACE}UTF-16"
+
+# rml:compression values
+RML_COMPRESSION_NONE   = f"{RML_NAMESPACE}none"
+RML_COMPRESSION_GZIP   = f"{RML_NAMESPACE}gzip"
+RML_COMPRESSION_ZIP    = f"{RML_NAMESPACE}zip"
+RML_COMPRESSION_TAR_XZ = f"{RML_NAMESPACE}tarxz"
+RML_COMPRESSION_TAR_GZ = f"{RML_NAMESPACE}targz"
+
+# XPath reference formulation with namespace declarations
+RML_XPATH_REFERENCE_FORMULATION_CLASS = f"{RML_NAMESPACE}XPathReferenceFormulation"
+RML_NAMESPACE_CLASS                   = f"{RML_NAMESPACE}Namespace"
+RML_NAMESPACE_PROPERTY                = f"{RML_NAMESPACE}namespace"
+RML_NAMESPACE_PREFIX                  = f"{RML_NAMESPACE}namespacePrefix"
+RML_NAMESPACE_URL                     = f"{RML_NAMESPACE}namespaceURL"
+
 # ── Core map properties ───────────────────────────────────────────────────────
 RML_PARENT_TRIPLES_MAP   = f"{RML_NAMESPACE}parentTriplesMap"
 RML_SUBJECT_MAP          = f"{RML_NAMESPACE}subjectMap"
@@ -85,15 +108,27 @@ RML_CLASS          = f"{RML_NAMESPACE}class"
 RML_CHILD          = f"{RML_NAMESPACE}child"
 RML_PARENT         = f"{RML_NAMESPACE}parent"
 RML_JOIN_CONDITION = f"{RML_NAMESPACE}joinCondition"
+RML_CHILD_MAP      = f"{RML_NAMESPACE}childMap"
+RML_PARENT_MAP     = f"{RML_NAMESPACE}parentMap"
 RML_SQL_QUERY      = f"{RML_NAMESPACE}sqlQuery"
 RML_SQL_VERSION    = f"{RML_NAMESPACE}sqlVersion"
 RML_TERM_TYPE      = f"{RML_NAMESPACE}termType"
+RML_GATHER         = f"{RML_NAMESPACE}gather"    # RML-CC: the members of a collection or container
 
 # ── Term types ────────────────────────────────────────────────────────────────
 RML_DEFAULT_GRAPH = f"{RML_NAMESPACE}defaultGraph"
 RML_IRI           = f"{RML_NAMESPACE}IRI"
 RML_LITERAL       = f"{RML_NAMESPACE}Literal"
 RML_BLANK_NODE    = f"{RML_NAMESPACE}BlankNode"
+RML_URI           = f"{RML_NAMESPACE}URI"         # synonym of rml:IRI
+RML_UNSAFE_IRI    = f"{RML_NAMESPACE}UnsafeIRI"   # IRI whose template values are not percent-encoded
+RML_UNSAFE_URI    = f"{RML_NAMESPACE}UnsafeURI"   # synonym of rml:UnsafeIRI
+RML_IRI_TERM_TYPES = (RML_IRI, RML_UNSAFE_IRI)  # the term types that generate IRIs (after normalization)
+
+# Not RML: the expression type Morph-KGC gives a blank-node term map with no
+# expression (rml:termType rml:BlankNode alone), which generates a fresh blank
+# node for every record of the logical source. Such a term map is its own value.
+MORPH_RECORD_BLANK_NODE = "urn:morph:recordBlankNode"
 
 # ── SQL / query language tokens ───────────────────────────────────────────────
 RML_SQL2008    = f"{RML_NAMESPACE}SQL2008"

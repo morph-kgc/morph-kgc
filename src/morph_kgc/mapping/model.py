@@ -100,13 +100,32 @@ class TermMap:
 
 @dataclass(slots=True)
 class LogicalSource:
-    """Represents an rml:LogicalSource block."""
+    """
+    Represents an rml:LogicalSource block.
+
+    RML-IO source options (``None`` when the source description has none):
+
+    null_values : the ``rml:null`` values of the source, as a JSON array of
+        strings (JSON, so that a single empty string is told apart from none).
+    encoding : the ``rml:encoding`` IRI (``rml:UTF-8``, ``rml:UTF-16``).
+    compression : the ``rml:compression`` IRI (``rml:none``, ``rml:gzip``, …).
+    xpath_namespaces : the ``rml:namespace`` declarations of an
+        ``rml:XPathReferenceFormulation``, as a JSON object from prefix to
+        namespace URL.
+    csv_dialect : the CSVW dialect of a ``csvw:Table`` source, as a JSON object
+        (``delimiter``, ``quoteChar``, ``commentPrefix``, ``header``, ``trim``).
+    """
     format_: str     # RDB, CSV, JSON, XML, PARQUET, …
     value_type: str  # rml:query, rml:tableName, rml:source
     value: str       # file path, table name, SPARQL endpoint URL, …
     config_section_name: str        # config-file section name
     iterator: Optional[str] = None
     reference_formulation: Optional[str] = None
+    null_values: Optional[str] = None
+    encoding: Optional[str] = None
+    compression: Optional[str] = None
+    xpath_namespaces: Optional[str] = None
+    csv_dialect: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -178,6 +197,9 @@ class RMLMapping:
     rules:            list[RMLRule]      = field(default_factory=list)
     fnml_executions:  dict[str, FNMLExecution] = field(default_factory=dict)
     http_api_entries: list[HTTPAPIEntry] = field(default_factory=list)
+    # copy of a function execution (made for the term maps selecting another
+    # output with rml:return) -> the execution of the mapping it copies
+    execution_origins: dict[str, str] = field(default_factory=dict)
 
     def __len__(self):  return len(self.rules)
     def __iter__(self): return iter(self.rules)

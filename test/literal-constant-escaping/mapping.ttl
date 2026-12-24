@@ -1,0 +1,12 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+# A '"' or '\' in a constant literal, or in the constant parts of a literal
+# template, is escaped in N-Quads like a value is.
+<#TM> a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/literal-constant-escaping/data.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://example.com/{id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:constant ;
+      rml:objectMap [ rml:constant "say \"hi\" \\o/" ] ] ;
+  rml:predicateObjectMap [ rml:predicate ex:template ;
+      rml:objectMap [ rml:template "q\"{v}\\\\x" ; rml:termType rml:Literal ] ] .

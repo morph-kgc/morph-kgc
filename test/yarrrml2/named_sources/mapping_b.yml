@@ -1,0 +1,10 @@
+prefixes:
+  ex: http://example.com/
+sources:
+  people:
+    access: b.csv
+mappings:
+  person_b:
+    sources: people
+    s: ex:b/$(id)
+    po: [[ex:name, $(name)]]

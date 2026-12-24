@@ -11,6 +11,7 @@ from itertools import permutations
 
 from ..constants import *
 from .model import RMLMapping, RMLRule
+from ..utils import parse_template, is_valid_template
 
 LOGGER = logging.getLogger(LOGGING_NAMESPACE)
 
@@ -24,17 +25,23 @@ _NO_MATCH = AUXILIAR_UNIQUE_REPLACING_STRING
 
 def get_invariant_of_template(template: str) -> str:
     """
-    Return the part of a template before the first reference.
-    Raises if the template contains no references (i.e. it is invalid).
+    Return the part of a template before the first reference (all of it when
+    its only braces are an empty pair '{}', which is constant text).
+    Raises if the template has no pair of unescaped curly braces (i.e. it is invalid).
     """
-    escaped = template.replace('\\{', _NO_MATCH)
-    if '{' not in escaped:
+    parts = parse_template(template)
+    if not is_valid_template(template):
         raise Exception(
             f'Invalid template `{template}`. '
             f'No pairs of unescaped curly braces were found.'
         )
-    invariant = escaped.split('{')[0]
-    return invariant.replace(_NO_MATCH, '\\{')
+    # the text the template generates before its first reference, escapes resolved
+    invariant = ''
+    for text, is_reference in parts:
+        if is_reference:
+            break
+        invariant += text
+    return invariant
 
 
 ##############################################################################
@@ -90,6 +97,27 @@ def _graph_invariant(rule: RMLRule) -> str:
     return ''
 
 
+def _object_term_type(rule: RMLRule) -> str:
+    """
+    The term type the object partition sorts on. An unsafe IRI can be the same
+    IRI as one whose values are percent-encoded, so both sort as rml:IRI and
+    are grouped by their invariants.
+    """
+    om = rule.object_
+    if om is None:
+        return ''
+    return RML_IRI if om.term_type == RML_UNSAFE_IRI else str(om.term_type)
+
+
+def _graph_is_blank_node(rule: RMLRule) -> bool:
+    """
+    Whether the graph map generates blank nodes. They are never the same term
+    as an IRI graph name, nor known to differ from each other by an invariant
+    (as with blank-node subjects), so all of them share one group, '0'.
+    """
+    return rule.graph is not None and rule.graph.term_type == RML_BLANK_NODE
+
+
 def _dynamic_lang_datatypes(rules: list[RMLRule]) -> set[str]:
     """
     Return the properties (``rml:languageMap``, ``rml:datatypeMap``) whose
@@ -141,22 +169,32 @@ class _PartitionRecord:
         'predicate_invariant',
         'object_invariant',
         'graph_invariant',
+        'graph_is_blank_node',
         'literal_type',
         'mapping_partition',
     )
 
     def __init__(
         self, rule: RMLRule, all_rules: list[RMLRule], index: int,
-        dynamic_lang_datatypes: set[str],
+        dynamic_lang_datatypes: set[str], ignore_graph: bool = False,
     ):
         self.rule               = rule
         self.index              = index
         self.subject_invariant  = _subject_invariant(rule)
         self.predicate_invariant= _predicate_invariant(rule)
         self.object_invariant   = _object_invariant(rule, all_rules)
-        self.graph_invariant    = _graph_invariant(rule)
+        # without N-QUADS output graph maps are left out of the triples, so the
+        # same triple in two graphs is one line, which one group must write
+        # (ENG-8): every rule is then in the default graph for partitioning
+        self.graph_invariant    = '' if ignore_graph else _graph_invariant(rule)
+        self.graph_is_blank_node= not ignore_graph and _graph_is_blank_node(rule)
         self.literal_type       = _literal_type(rule, dynamic_lang_datatypes)
         self.mapping_partition  = ''
+
+
+def _has_constant_graph(record: _PartitionRecord) -> bool:
+    graph_map = record.rule.graph
+    return graph_map is not None and graph_map.map_type == RML_CONSTANT
 
 
 ##############################################################################
@@ -236,7 +274,7 @@ def _generate_maximal_partition_for_a_position_ordering(
         elif position == 'O':
             records.sort(key=lambda r: (
                 r.mapping_partition,
-                str(r.rule.object_.term_type) if r.rule.object_ else '',
+                _object_term_type(r.rule),
                 r.literal_type,
                 r.object_invariant,
             ))
@@ -272,10 +310,7 @@ def _generate_maximal_partition_for_a_position_ordering(
         # ── GRAPH ────────────────────────────────────────────────────────────
         elif position == 'G':
             records.sort(key=lambda r: (r.mapping_partition, r.graph_invariant))
-            all_constant_graph = all(
-                r.rule.graph is not None and r.rule.graph.map_type == RML_CONSTANT
-                for r in records
-            )
+            all_constant_graph = all(_has_constant_graph(r) for r in records)
             current_global_group = records[0].mapping_partition if records else ''
             current_group    = 0
             current_invariant = _NO_MATCH
@@ -287,7 +322,9 @@ def _generate_maximal_partition_for_a_position_ordering(
                     current_global_group = rec.mapping_partition
 
                 inv = rec.graph_invariant
-                if all_constant_graph and inv == current_invariant:
+                if rec.graph_is_blank_node:
+                    rec.mapping_partition = f'{rec.mapping_partition}-0'
+                elif all_constant_graph and inv == current_invariant:
                     rec.mapping_partition = f'{rec.mapping_partition}-{current_group}'
                 elif not all_constant_graph and inv.startswith(current_invariant):
                     rec.mapping_partition = f'{rec.mapping_partition}-{current_group}'
@@ -311,8 +348,9 @@ class MappingPartitioner:
         self.config      = config
         # Build records once; invariants are computed here, not on demand.
         dynamic_lang_datatypes = _dynamic_lang_datatypes(rml_mapping.rules)
+        ignore_graph = config.output_format != NQUADS
         self._records: list[_PartitionRecord] = [
-            _PartitionRecord(rule, rml_mapping.rules, index, dynamic_lang_datatypes)
+            _PartitionRecord(rule, rml_mapping.rules, index, dynamic_lang_datatypes, ignore_graph)
             for index, rule in enumerate(rml_mapping.rules)
         ]
 
@@ -462,8 +500,7 @@ class MappingPartitioner:
         order = sorted(
             range(len(self._records)),
             key=lambda i: (
-                str(self._records[i].rule.object_.term_type)
-                if self._records[i].rule.object_ else '',
+                _object_term_type(self._records[i].rule),
                 self._records[i].literal_type,
                 self._records[i].object_invariant,
             ),
@@ -494,10 +531,7 @@ class MappingPartitioner:
         return result
 
     def _partition_graphs(self) -> list[str]:
-        all_constant = all(
-            r.rule.graph is not None and r.rule.graph.map_type == RML_CONSTANT
-            for r in self._records
-        )
+        all_constant = all(_has_constant_graph(r) for r in self._records)
         if all_constant:
             LOGGER.debug(
                 'All graph maps are constant-valued, '
@@ -514,7 +548,9 @@ class MappingPartitioner:
         for i in order:
             rec = self._records[i]
             inv = rec.graph_invariant
-            if all_constant and inv == current_invariant:
+            if rec.graph_is_blank_node:
+                result[i] = '0'
+            elif all_constant and inv == current_invariant:
                 result[i] = str(current_group)
             elif not all_constant and inv.startswith(current_invariant):
                 result[i] = str(current_group)

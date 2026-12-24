@@ -1,0 +1,3 @@
+<http://example.com/query/1> <http://example.com/name> "ANN" .
+<http://example.com/iterator/2> <http://example.com/name> "bob" .
+<http://example.com/named/1> <http://example.com/name> "ANN" .

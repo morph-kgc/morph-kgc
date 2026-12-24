@@ -1,0 +1,25 @@
+# relative paths without root: the working directory when the file is there (as Morph-KGC 2.11.0),
+# otherwise the folder of the mapping (YARRRML 2); an explicit root is honored (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  mappingFolder:
+    sources: data.csv~csv
+    s: ex:mappingFolder/$(id)
+    po: [[ex:p, ex:o]]
+  workingDirectory:
+    sources: test/yarrrml2/relative_paths/cwd/data.csv~csv
+    s: ex:workingDirectory/$(id)
+    po: [[ex:p, ex:o]]
+  rootMapping:
+    sources:
+      access: cwd/data.csv
+      root: mapping
+    s: ex:rootMapping/$(id)
+    po: [[ex:p, ex:o]]
+  rootCwd:
+    sources:
+      access: test/yarrrml2/relative_paths/data.csv
+      root: cwd
+    s: ex:rootCwd/$(id)
+    po: [[ex:p, ex:o]]

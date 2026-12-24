@@ -1,0 +1,24 @@
+# function, parameter and output names without a prefix are in the rml-fn namespace (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: people.csv~csv
+    s: ex:person/$(id)
+    po:
+      - p: ex:upper
+        o:
+          function: toUpperCase
+          parameters:
+            - [input, $(name)]
+      - p: ex:domain
+        o:
+          function: parseURL
+          parameters:
+            - [input, $(homepage)]
+          return: domainOutput
+      - p: ex:path
+        o:
+          function: [parseURL, pathOutput]
+          parameters:
+            - [input, $(homepage)]

@@ -1,0 +1,6 @@
+# invalid: a condition shortcut with three expressions
+mappings:
+  person:
+    sources: data.csv~csv
+    s: http://example.com/$(id)
+    condition: [[$(id), 1, 2]]

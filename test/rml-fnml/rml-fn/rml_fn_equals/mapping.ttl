@@ -1,0 +1,37 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix rml-fn: <http://w3id.org/rml/fn/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <http://example.org/> .
+
+@base <http://example.org/base/> .
+
+<#TM> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source "test/rml-fnml/rml-fn/rml_fn_equals/values.csv" ;
+        rml:referenceFormulation rml:CSV
+    ] ;
+    rml:subjectMap [ rml:template "http://example.org/{id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:equals ;
+        rml:objectMap [
+            rml:functionExecution [
+                rml:function rml-fn:equals ;
+                rml:input
+                [ rml:parameter rml-fn:param ; rml:inputValueMap [ rml:reference "a" ] ] ,
+                [ rml:parameter rml-fn:compared ; rml:inputValueMap [ rml:reference "b" ] ]
+            ] ;
+            rml:datatype xsd:boolean
+        ]
+    ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:notEquals ;
+        rml:objectMap [
+            rml:functionExecution [
+                rml:function rml-fn:notEquals ;
+                rml:input
+                [ rml:parameter rml-fn:param ; rml:inputValueMap [ rml:reference "a" ] ] ,
+                [ rml:parameter rml-fn:compared ; rml:inputValueMap [ rml:reference "b" ] ]
+            ]
+        ]
+    ] .

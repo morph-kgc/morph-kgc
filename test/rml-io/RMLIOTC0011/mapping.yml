@@ -1,0 +1,17 @@
+prefixes:
+  ex: http://example.com/
+
+sources:
+  people:
+    access: data.bin
+    referenceFormulation: csv
+    compression: gzip
+    encoding: utf-16
+    nullValues: ["NULL", "—"]
+
+mappings:
+  person:
+    sources: people
+    s: ex:person/$(id)
+    po:
+      - [ex:name, $(name)]

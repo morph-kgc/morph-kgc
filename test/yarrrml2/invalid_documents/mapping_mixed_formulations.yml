@@ -1,0 +1,7 @@
+# invalid: access values with different reference formulations
+mappings:
+  person:
+    sources:
+      access: [people-1.json, people-2.xml]
+      iterator: $
+    s: http://example.com/$(id)

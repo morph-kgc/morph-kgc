@@ -1,0 +1,14 @@
+# data.csv is both in the working directory and in the folder of the mapping
+prefixes:
+  ex: http://example.com/
+mappings:
+  both:
+    sources: data.csv~csv
+    s: ex:both/$(id)
+    po: [[ex:p, ex:o]]
+  bothRootMapping:
+    sources:
+      access: data.csv
+      root: mapping
+    s: ex:bothRootMapping/$(id)
+    po: [[ex:p, ex:o]]

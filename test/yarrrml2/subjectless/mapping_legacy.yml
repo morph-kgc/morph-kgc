@@ -1,0 +1,8 @@
+# the translator of older documents (nested source lists) gives the same subject map (PR #419)
+prefixes:
+  ex: http://example.com/
+mappings:
+  person:
+    sources: [[test/yarrrml2/subjectless/people.csv~csv]]
+    po:
+      - [ex:firstName, $(firstname)]

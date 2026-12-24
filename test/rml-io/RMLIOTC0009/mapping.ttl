@@ -1,0 +1,27 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# a tar.gz archive holding a UTF-16 XML document in a default namespace,
+# read with a declared prefix
+<#People> a rml:TriplesMap ;
+  rml:logicalSource [
+    rml:source [
+      a rml:FilePath ;
+      rml:root rml:MappingDirectory ;
+      rml:path "data.archive" ;
+      rml:compression rml:targz ;
+      rml:encoding rml:UTF-16
+    ] ;
+    rml:referenceFormulation [
+      a rml:XPathReferenceFormulation ;
+      rml:namespace [
+        a rml:Namespace ;
+        rml:namespacePrefix "p" ;
+        rml:namespaceURL "http://example.org/ns#"
+      ]
+    ] ;
+    rml:iterator "//p:person"
+  ] ;
+  rml:subjectMap [ rml:template "http://example.com/person/{p:id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "p:name" ] ] .

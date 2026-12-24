@@ -1,0 +1,25 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix rml-fn: <http://w3id.org/rml/fn/> .
+@prefix ex: <http://example.org/> .
+
+@base <http://example.org/base/> .
+
+# <#ParseURL> is executed by two term maps selecting different outputs, the
+# second of which the function does not declare
+<#TM> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source "test/rml-fnml/rml-fn/rml_fn_return_unknown_output_shared/person.csv" ;
+        rml:referenceFormulation rml:CSV
+    ] ;
+    rml:subjectMap [ rml:template "http://example.org/{id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:domain ;
+        rml:objectMap [ rml:functionExecution <#ParseURL> ; rml:return rml-fn:domainOutput ]
+    ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:other ;
+        rml:objectMap [ rml:functionExecution <#ParseURL> ; rml:return rml-fn:stringOutput ]
+    ] .
+
+<#ParseURL> rml:function rml-fn:parseURL ;
+    rml:input [ rml:parameter rml-fn:input ; rml:inputValueMap [ rml:reference "homepage" ] ] .

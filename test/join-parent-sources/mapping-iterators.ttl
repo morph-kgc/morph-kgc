@@ -1,0 +1,18 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+
+ex:Parent a rml:NonAssertedTriplesMap ;
+  rml:logicalSource [
+    rml:source "test/join-parent-sources/parents.json" ;
+    rml:referenceFormulation rml:JSONPath ;
+    rml:iterator "$.a[*]", "$.b[*]"
+  ] ;
+  rml:subjectMap [ rml:template "http://example.com/p/{$.name}" ] .
+
+ex:Child a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/join-parent-sources/child.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://example.com/c/{cid}" ] ;
+  rml:predicateObjectMap [
+    rml:predicate ex:rel ;
+    rml:objectMap [ rml:parentTriplesMap ex:Parent ; rml:joinCondition [ rml:child "pid" ; rml:parent "$.id" ] ]
+  ] .

@@ -1,0 +1,9 @@
+# an unknown compression is an error that names the source
+sources:
+  people:
+    access: nulls.csv
+    compression: rar
+mappings:
+  person:
+    sources: people
+    s: http://example.com/$(id)

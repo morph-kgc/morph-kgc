@@ -1,0 +1,6 @@
+<http://example.com/shortcut/1> <http://example.com/name> "Alice" .
+<http://example.com/shortcut/2> <http://example.com/name> "Bob" .
+<http://example.com/access/1> <http://example.com/name> "Alice" .
+<http://example.com/access/2> <http://example.com/name> "Bob" .
+<http://example.com/named/1> <http://example.com/name> "Alice" .
+<http://example.com/named/2> <http://example.com/name> "Bob" .

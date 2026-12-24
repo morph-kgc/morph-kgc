@@ -1,0 +1,40 @@
+# the type remotefile of YARRRML 2 is a remote file, and not a database.
+# The options of a remote source (nullValues, encoding, compression) are applied as for a local file
+# PORT is replaced by the port of the local HTTP server of the test
+prefixes:
+  ex: http://example.com/
+sources:
+  nulls:
+    access: http://127.0.0.1:PORT/nulls.csv
+    type: RemoteFile
+    nullValues: [NA]
+  utf16:
+    access: http://127.0.0.1:PORT/utf16.csv
+    referenceFormulation: csv
+    encoding: UTF-16
+  gzip:
+    access: http://127.0.0.1:PORT/people.csv.gz
+    type: remotefile
+    referenceFormulation: csv
+    compression: gzip
+mappings:
+  remotefile:
+    sources:
+      - access: http://127.0.0.1:PORT/people.json
+        type: remotefile
+        referenceFormulation: jsonpath
+        iterator: $.people[*]
+    s: ex:remotefile/$(id)
+    po: [[ex:name, $(name)]]
+  nullValues:
+    sources: nulls
+    s: ex:nulls/$(id)
+    po: [[ex:name, $(name)]]
+  encoding:
+    sources: utf16
+    s: ex:utf16/$(id)
+    po: [[ex:name, $(name)]]
+  compression:
+    sources: gzip
+    s: ex:gzip/$(id)
+    po: [[ex:name, $(name)]]

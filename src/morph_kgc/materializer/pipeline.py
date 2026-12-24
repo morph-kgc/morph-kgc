@@ -8,6 +8,7 @@ Layout
 ------
 Section A — Group-level materialization
     _triple_term_chains()           the base rules an rml:tripleTermMap resolves to
+    _parent_source_rules()          a parent triples map's rules, one per logical source
     _join_triple_term_chain()       joins the sources a chain of triple terms spans
     materialize_rule()              one rule  -> set[str] of N-Triples/N-Quads
     materialize_group_to_set()      one partition -> set[str]
@@ -23,6 +24,7 @@ Section B — Top-level pipeline orchestration
 """
 
 import logging
+from dataclasses import fields
 from io import BytesIO
 
 import pandas as pd
@@ -41,9 +43,11 @@ from ..mapping.model import RMLMapping, RMLRule
 from ..utils import prepare_output_files
 from .executor import Executor, make_executor
 from .stages.load import load_data
-from .stages.references import collect_references, collect_parent_references_in_join_conditions
+from .stages.references import (
+    collect_references, collect_parent_references_in_join_conditions, null_tolerant_references,
+)
 from .stages.terms import materialize_terms
-from .stages.join import merge_data
+from .stages.join import merge_data, with_child_join_columns
 from .stages.assemble import assemble_triples
 
 LOGGER = logging.getLogger(LOGGING_NAMESPACE)
@@ -80,6 +84,19 @@ def _triple_term_chains(term_map, rml_mapping: RMLMapping) -> list[list[RMLRule]
             chains.append([base_rule])
 
     return chains
+
+
+def _parent_source_rules(triples_map_id: str, rml_mapping: RMLMapping) -> list[RMLRule]:
+    """
+    One rule of the parent triples map *triples_map_id* per logical source
+    description (source, iterator, reference formulation): the parent records
+    a referencing object map joins are those of all of them.
+    """
+    rules: dict[tuple, RMLRule] = {}
+    for parent_rule in rml_mapping.get_rules(triples_map_id):
+        source = parent_rule.logical_source
+        rules.setdefault(tuple(getattr(source, f.name) for f in fields(source)), parent_rule)
+    return list(rules.values())
 
 
 def materialize_rule(
@@ -161,15 +178,16 @@ def _join_triple_term_chain(
             parent_alias = "parent_" if joins == 1 else f"parent{joins}_"
 
             parent_refs = collect_references(base_rule, rml_mapping)
-            parent_refs.update(
-                collect_parent_references_in_join_conditions(term_map.join_conditions)
-            )
+            join_refs = collect_parent_references_in_join_conditions(term_map.join_conditions, rml_mapping)
+            parent_refs.update(join_refs)
             parent_data = load_data(
                 config, base_rule, parent_refs, python_source, rml_mapping,
+                null_tolerant=null_tolerant_references(base_rule, rml_mapping) - join_refs,
             )
             data = merge_data(
                 data, parent_data, term_map.join_conditions,
                 parent_prefix=parent_alias, child_prefix=current_alias,
+                rml_mapping=rml_mapping, config=config,
             )
             current_alias = parent_alias
 
@@ -190,7 +208,10 @@ def _materialize(
     references = collect_references(rule, rml_mapping)
 
     if references:
-        data = load_data(config, rule, references, python_source, rml_mapping)
+        data = load_data(
+            config, rule, references, python_source, rml_mapping,
+            null_tolerant=null_tolerant_references(rule, rml_mapping),
+        )
         if data.empty:
             return set()
     else:
@@ -214,12 +235,26 @@ def _materialize(
         )
 
     elif om is not None and om.join_conditions:
-        # a referencing object map derives its term from the parent's subject alone
-        parent_rule = rml_mapping.get_rule(om.map_value)
-        parent_refs = collect_references(parent_rule, rml_mapping, only_subject_map=True)
-        parent_refs.update(collect_parent_references_in_join_conditions(om.join_conditions))
-        parent_data = load_data(config, parent_rule, parent_refs, python_source, rml_mapping)
-        data = merge_data(data, parent_data, om.join_conditions)
+        # a referencing object map derives its term from the parent's subject
+        # alone, and joins every logical source of the parent triples map (one
+        # rule per source, iterator or reference formulation)
+        join_refs = collect_parent_references_in_join_conditions(om.join_conditions, rml_mapping)
+        data = with_child_join_columns(data, om.join_conditions, rml_mapping=rml_mapping, config=config)
+        joined = []
+        for parent_rule in _parent_source_rules(om.map_value, rml_mapping):
+            parent_refs = collect_references(parent_rule, rml_mapping, only_subject_map=True)
+            parent_refs.update(join_refs)
+            parent_data = load_data(
+                config, parent_rule, parent_refs, python_source, rml_mapping,
+                null_tolerant=null_tolerant_references(parent_rule, rml_mapping, only_subject_map=True) - join_refs,
+            )
+            joined.append(merge_data(
+                data, parent_data, om.join_conditions, rml_mapping=rml_mapping, config=config,
+            ))
+        # the triples are deduplicated as a set below
+        data = joined[0] if len(joined) == 1 else pd.concat(joined, ignore_index=True)
+        if data.empty:
+            return set()
         data = materialize_terms(data, rule, rml_mapping, config, columns_alias="parent_")
 
     else:

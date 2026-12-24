@@ -1,0 +1,10 @@
+# invalid: a join condition that is not a pair
+mappings:
+  person:
+    sources: data.csv~csv
+    s: http://example.com/$(id)
+    po:
+      - p: http://example.com/knows
+        o:
+          mapping: person
+          condition: [$(id), $(id), $(id)]

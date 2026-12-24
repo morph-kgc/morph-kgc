@@ -1,0 +1,17 @@
+# the condition of a mapping without subjects cannot be carried into a join with it: rejected
+prefixes:
+  ex: http://example.com/
+  foaf: http://xmlns.com/foaf/0.1/
+mappings:
+  student:
+    sources: people.csv~csv
+    condition: [$(type), student]
+    po:
+      - [foaf:firstName, $(firstname)]
+  teacher:
+    sources: people.csv~csv
+    s: ex:teacher/$(ID)
+    condition: [$(type), teacher]
+    po:
+      - p: ex:knows
+        o: {mapping: student}

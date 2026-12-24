@@ -1,0 +1,11 @@
+# a YAML boolean object is an xsd:boolean literal on the older translator too
+prefixes:
+  ex: http://example.com/
+mappings:
+  boolean:
+    sources: [[test/yarrrml2/legacy_documents/people.csv~csv]]
+    s: ex:boolean/$(id)
+    po:
+      - [ex:true, true]
+      - [ex:false, false]
+      - [ex:list, [true, x]]

@@ -1,0 +1,25 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://example.com/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# an XML file with a .txt extension, read with an rml:XPathReferenceFormulation
+# that declares the prefix ex (the document uses the prefix a for the namespace)
+<#People> a rml:TriplesMap ;
+  rml:logicalSource [
+    rml:source [
+      a rml:RelativePathSource ;
+      rml:root rml:MappingDirectory ;
+      rml:path "data.txt"
+    ] ;
+    rml:referenceFormulation [
+      a rml:XPathReferenceFormulation ;
+      rml:namespace [
+        a rml:Namespace ;
+        rml:namespacePrefix "ex" ;
+        rml:namespaceURL "http://example.org/ns#"
+      ]
+    ] ;
+    rml:iterator "/ex:people/ex:person"
+  ] ;
+  rml:subjectMap [ rml:template "http://example.com/person/{@id}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "ex:name" ] ] .

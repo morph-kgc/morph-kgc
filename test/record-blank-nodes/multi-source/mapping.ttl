@@ -1,0 +1,15 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix ex: <http://ex/> .
+
+# a subjectless triples map with two sources, the parent of a join: the records of both sources
+# are different records, also at the same position
+ex:P a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/record-blank-nodes/multi-source/a.csv", "test/record-blank-nodes/multi-source/b.csv" ;
+                      rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:termType rml:BlankNode ] ;
+  rml:predicateObjectMap [ rml:predicate ex:name ; rml:objectMap [ rml:reference "name" ] ] .
+ex:C a rml:TriplesMap ;
+  rml:logicalSource [ rml:source "test/record-blank-nodes/multi-source/c.csv" ; rml:referenceFormulation rml:CSV ] ;
+  rml:subjectMap [ rml:template "http://ex/c/{cid}" ] ;
+  rml:predicateObjectMap [ rml:predicate ex:rel ;
+      rml:objectMap [ rml:parentTriplesMap ex:P ; rml:joinCondition [ rml:child "pid" ; rml:parent "id" ] ] ] .

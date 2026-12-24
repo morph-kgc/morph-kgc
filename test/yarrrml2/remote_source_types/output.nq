@@ -1,0 +1,5 @@
+<http://example.com/remotefile/1> <http://example.com/name> "Alice" .
+<http://example.com/remotefile/2> <http://example.com/name> "Bob" .
+<http://example.com/nulls/1> <http://example.com/name> "Alice" .
+<http://example.com/utf16/1> <http://example.com/name> "Zoë" .
+<http://example.com/gzip/1> <http://example.com/name> "Gz" .

@@ -1,0 +1,31 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix rml-fn: <http://w3id.org/rml/fn/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <http://example.org/> .
+
+@base <http://example.org/base/> .
+
+<#TM> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source "test/rml-fnml/rml-fn/rml_fn_hello_world/ids.csv" ;
+        rml:referenceFormulation rml:CSV
+    ] ;
+    rml:subjectMap [ rml:template "http://example.org/{id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:greeting ;
+        rml:objectMap [
+            rml:functionExecution [
+                rml:function rml-fn:helloWorld
+            ]
+        ]
+    ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:greeting2 ;
+        rml:objectMap [
+            rml:functionExecution [
+                rml:function rml-fn:helloWorld
+            ] ;
+            rml:return rml-fn:stringOutput
+        ]
+    ] .

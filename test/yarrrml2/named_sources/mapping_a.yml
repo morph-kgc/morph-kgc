@@ -1,0 +1,11 @@
+# mapping_a.yml and mapping_b.yml are in the same data source section and define a source with the
+# same name: the sources do not merge (PR #419)
+prefixes:
+  ex: http://example.com/
+sources:
+  people: a.csv~csv
+mappings:
+  person_a:
+    sources: people
+    s: ex:a/$(id)
+    po: [[ex:name, $(name)]]

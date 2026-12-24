@@ -1,0 +1,5 @@
+<http://example.com/base/people/1> <http://example.com/base/people/name> <http://example.com/base/people/object> <http://example.com/base/people/graph> .
+<http://example.com/base/people/1> <http://example.com/iri> <http://example.com/base/people/x> <http://example.com/base/people/graph> .
+<http://example.com/base/people/1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/base/Thing> <http://example.com/base/people/graph> .
+<http://example.com/base/people/1> <http://example.com/number> <http://example.com/base/42> <http://example.com/base/people/graph> .
+<http://example.org/other/people/1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/other/Thing> .

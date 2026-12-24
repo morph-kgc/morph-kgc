@@ -1,0 +1,12 @@
+prefixes:
+  ex: http://example.com/
+mappings:
+  nested:
+    sources: [[test/yarrrml2/legacy_documents/people.csv~csv]]
+    s: ex:nested/$(id)
+  null_values:
+    sources:
+      access: test/yarrrml2/legacy_documents/people.csv
+      referenceFormulation: csv
+      nullValues: [NA]
+    s: ex:null_values/$(id)

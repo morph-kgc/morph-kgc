@@ -1,0 +1,47 @@
+@prefix rml: <http://w3id.org/rml/> .
+@prefix rml-fn: <http://w3id.org/rml/fn/> .
+@prefix grel: <http://users.ugent.be/~bjdmeest/function/grel.ttl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <http://example.org/> .
+
+@base <http://example.org/base/> .
+
+<#TM> a rml:TriplesMap ;
+    rml:logicalSource [
+        rml:source "test/rml-fnml/rml-fn/rml_fn_controls_if/status.csv" ;
+        rml:referenceFormulation rml:CSV
+    ] ;
+    rml:subjectMap [ rml:template "http://example.org/{id}" ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:active ;
+        rml:objectMap [
+            rml:functionExecution [
+                rml:function grel:controls_if ;
+                rml:input
+                [ rml:parameter grel:bool_b ; rml:inputValueMap [ rml:functionExecution [
+                rml:function rml-fn:equals ;
+                rml:input
+                [ rml:parameter rml-fn:param ; rml:inputValueMap [ rml:reference "status" ] ] ,
+                [ rml:parameter rml-fn:compared ; rml:inputValue "active" ]
+            ] ] ] ,
+                [ rml:parameter grel:any_true ; rml:inputValue "yes" ] ,
+                [ rml:parameter grel:any_false ; rml:inputValue "no" ]
+            ]
+        ]
+    ] ;
+    rml:predicateObjectMap [
+        rml:predicate ex:inactive ;
+        rml:objectMap [
+            rml:functionExecution [
+                rml:function grel:controls_if ;
+                rml:input
+                [ rml:parameter grel:bool_b ; rml:inputValueMap [ rml:functionExecution [
+                rml:function rml-fn:notEquals ;
+                rml:input
+                [ rml:parameter rml-fn:param ; rml:inputValueMap [ rml:reference "status" ] ] ,
+                [ rml:parameter rml-fn:compared ; rml:inputValue "active" ]
+            ] ] ] ,
+                [ rml:parameter grel:any_true ; rml:inputValueMap [ rml:template "{id} is not active" ] ]
+            ]
+        ]
+    ] .

@@ -1,0 +1,4 @@
+<http://example.org/1> <http://example.org/greeting> "Hello World!" .
+<http://example.org/1> <http://example.org/greeting2> "Hello World!" .
+<http://example.org/2> <http://example.org/greeting> "Hello World!" .
+<http://example.org/2> <http://example.org/greeting2> "Hello World!" .

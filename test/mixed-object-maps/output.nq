@@ -1,0 +1,6 @@
+<http://example.com/person/1> <http://example.com/k> <http://example.com/project/1> .
+<http://example.com/person/2> <http://example.com/k> <http://example.com/project/2> .
+<http://example.com/person/1> <http://example.com/k> <http://example.com/lit> .
+<http://example.com/person/2> <http://example.com/k> <http://example.com/lit> .
+<http://example.com/person/1> <http://example.com/k> "Ann" .
+<http://example.com/person/2> <http://example.com/k> "Bob" .
