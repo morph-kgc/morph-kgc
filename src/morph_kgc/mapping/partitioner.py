@@ -4,14 +4,13 @@ __maintainer__ = "Julián Arenas-Guerrero"
 __email__ = "arenas.guerrero.julian@outlook.com"
 
 import logging
-import multiprocessing as mp
 
 from copy import copy
 from itertools import permutations
 
 from ..constants import *
 from .model import RMLMapping, RMLRule
-from ..utils import parse_template, is_valid_template
+from ..utils import multiprocessing_context, parse_template, is_valid_template
 
 LOGGER = logging.getLogger(LOGGING_NAMESPACE)
 
@@ -400,7 +399,7 @@ class MappingPartitioner:
         position_orderings = list(permutations(['S', 'P', 'O', 'G']))
 
         if self.config.is_multiprocessing_enabled():
-            with mp.Pool(self.config.number_of_processes) as pool:
+            with multiprocessing_context().Pool(self.config.number_of_processes) as pool:
                 candidate_labels = pool.starmap(
                     _generate_maximal_partition_for_a_position_ordering,
                     zip(

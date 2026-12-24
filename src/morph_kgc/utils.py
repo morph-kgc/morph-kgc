@@ -20,6 +20,17 @@ from .constants import LOGGING_NAMESPACE
 LOGGER = logging.getLogger(LOGGING_NAMESPACE)
 
 
+def multiprocessing_context():
+    """
+    The multiprocessing context of the process pools: fork on Linux, and the
+    default of the platform elsewhere. Python 3.14 starts processes on Linux
+    with forkserver, which imports the main script again in every worker and so
+    fails for a script that materializes without an ``if __name__ ==
+    '__main__'`` guard.
+    """
+    return mp.get_context('fork' if sys.platform.startswith('linux') else None)
+
+
 def configure_logger(logging_level, logging_file):
     """
     Configures the logger. If a logging file is provided, the logs messages are redirected to it, if not they are
