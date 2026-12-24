@@ -70,7 +70,7 @@ def _preprocess(
         data = data.reset_index(drop=True)
     data = remove_null_values_from_dataframe(data, config, references)
     data = _remove_source_null_values(data, rule, references)
-    data = data.convert_dtypes(convert_boolean=False)
+    data = data.convert_dtypes()  # every value is a string here, so no column turns into booleans
     data = data.astype(str)
     if set_aside:
         kept = data.index.to_numpy()

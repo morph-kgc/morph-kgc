@@ -64,8 +64,8 @@ def _read_inmemory_json(
     # add columns with null values for those references in the mapping rule that are not present in the data file
     missing_references_in_df = list(set(references).difference(set(json_df.columns)))
     json_df[missing_references_in_df] = None
-    json_df.dropna(axis=0, how='any', inplace=True,
-                   subset=[r for r in json_df.columns if r not in keep_missing])
+    json_df = json_df.dropna(axis=0, how='any',
+                             subset=[r for r in json_df.columns if r not in keep_missing])
 
     return explode_filter_references(json_df, filter_references)
 
