@@ -11,7 +11,7 @@ that the function callable expects.
 
 Public API
 ----------
-resolve_params(data, execution, config, decorator_params, columns_alias='') -> dict[str, list]
+resolve_params(data, execution, config, decorator_params, columns_alias="") -> dict[str, list]
   Returns {function_param_name: [value_per_row, ...], ...}
 
 The references of the value maps are read from the columns of *data* named
@@ -84,16 +84,21 @@ def _iri_safe(values: pd.Series, config) -> pd.Series:
 
 
 def _expand_template(
-    data: pd.DataFrame, template: str, iri: bool = False, config=None, columns_alias: str = "",
+    data: pd.DataFrame,
+    template: str,
+    iri: bool = False,
+    config=None,
+    columns_alias: str = "",
 ) -> list:
     """Resolve an rml:template against *data* rows, return list of strings."""
     result = pd.Series([""] * len(data), index=data.index)
-    for text, is_reference in parse_template(template):
-        if is_reference:
-            values = data[columns_alias + text].astype(str)
-            result = result + (_iri_safe(values, config) if iri else values)
-        else:
-            result = result + text
+    for ref in references:
+        parts  = template.split("{" + ref + "}")
+        values = data[columns_alias + ref].astype(str)
+        result = result + parts[0] + (_iri_safe(values, config) if iri else values)
+        template = ("{" + ref + "}").join(parts[1:])
+    if template:
+        result = result + template
     return list(result)
 
 
@@ -112,8 +117,7 @@ def _resolve_value_binding(
             values = pd.Series([vb.map_value] * len(data), index=data.index, dtype=object)
         elif vb.map_type == RML_TEMPLATE:
             values = pd.Series(
-                _expand_template(data, vb.map_value, iri=vb.term_type == RML_IRI, config=config,
-                                 columns_alias=columns_alias),
+                _expand_template(data, vb.map_value, iri=True, config=config, columns_alias=columns_alias),
                 index=data.index, dtype=object,
             )
         else:
@@ -202,6 +206,9 @@ def resolve_params(
     MergedAliases of them, or to a NumberedParameter, whose argument is the
     tuple of the values of every position for each row.
 
+    columns_alias is the prefix of the source columns in *data*, "parent_" for
+    the parent side of a join.
+
     For each kwarg the resolver:
       1. Finds the value bindings of the matching parameter IRI.
       2. Resolves each ValueBinding to a per-row list.
@@ -240,7 +247,10 @@ def resolve_params(
 
 
 def _per_row_values(
-    data: pd.DataFrame, values: list[ValueBinding], config=None, columns_alias: str = "",
+    data: pd.DataFrame,
+    values: list[ValueBinding],
+    config=None,
+    columns_alias: str = "",
 ) -> list:
     """
     The value of a parameter bound by *values* for each row of *data*: the
