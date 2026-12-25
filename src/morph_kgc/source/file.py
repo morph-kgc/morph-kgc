@@ -725,6 +725,180 @@ def _qualified_attribute(attribute: str, namespaces: dict[str, str], reference: 
     return f"{{{namespaces[prefix]}}}{local_name}"
 
 
+# XML QName and simple ElementTree relative path patterns (no predicates,
+# functions, axes, comments, wildcards, unions, or leading slashes).
+_XML_QNAME_RE = re.compile(r"^(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*$")
+_SIMPLE_ET_PATH_RE = re.compile(
+    r"^(?:\./)?(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*(?:/(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*)*$"
+)
+_LEGACY_STEP_SUFFIX_RE = re.compile(r"(?:/|//)(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*$")
+
+
+def _scan_top_level_at(expr: str, reference: str) -> list[int]:
+    """
+    Return the indices of top-level ``@`` tokens in *expr*, outside XPath
+    string literals, nested ``(: ... :)`` comments, ``[...]`` predicates, and
+    ``(...)`` groups/calls. Raises ``ValueError`` on unbalanced delimiters.
+    """
+    quote = None
+    comment_depth = 0
+    bracket_depth = 0
+    paren_depth = 0
+    top_level_ats: list[int] = []
+
+    idx = 0
+    length = len(expr)
+    while idx < length:
+        if comment_depth > 0:
+            if expr.startswith("(:", idx):
+                comment_depth += 1
+                idx += 2
+            elif expr.startswith(":)", idx):
+                comment_depth -= 1
+                idx += 2
+            else:
+                idx += 1
+            continue
+
+        ch = expr[idx]
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            idx += 1
+            continue
+
+        if expr.startswith("(:", idx):
+            comment_depth += 1
+            idx += 2
+            continue
+        if expr.startswith(":)", idx):
+            raise ValueError(
+                f"Invalid XML XPath reference {reference!r}: unmatched ':)'."
+            )
+
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch == "[":
+            bracket_depth += 1
+        elif ch == "]":
+            bracket_depth -= 1
+            if bracket_depth < 0:
+                raise ValueError(
+                    f"Invalid XML XPath reference {reference!r}: unmatched ']'."
+                )
+        elif ch == "(":
+            paren_depth += 1
+        elif ch == ")":
+            paren_depth -= 1
+            if paren_depth < 0:
+                raise ValueError(
+                    f"Invalid XML XPath reference {reference!r}: unmatched ')'."
+                )
+        elif ch == "@" and bracket_depth == 0 and paren_depth == 0:
+            top_level_ats.append(idx)
+        idx += 1
+
+    if comment_depth != 0:
+        raise ValueError(
+            f"Invalid XML XPath reference {reference!r}: unclosed '(: ... :)' comment."
+        )
+    if quote is not None:
+        raise ValueError(
+            f"Invalid XML XPath reference {reference!r}: unclosed string literal."
+        )
+    if bracket_depth != 0:
+        raise ValueError(
+            f"Invalid XML XPath reference {reference!r}: unclosed '['."
+        )
+    if paren_depth != 0:
+        raise ValueError(
+            f"Invalid XML XPath reference {reference!r}: unclosed '('."
+        )
+    return top_level_ats
+
+
+def _is_simple_et_path(path: str, namespaces: dict[str, str]) -> bool:
+    """
+    Whether *path* is a plain relative QName path supported directly by
+    ElementTree ``findall`` with every prefix declared in *namespaces*.
+    """
+    if not _SIMPLE_ET_PATH_RE.match(path):
+        return False
+    for segment in path.split("/"):
+        if ":" in segment:
+            prefix, _ = segment.split(":", 1)
+            if prefix not in namespaces:
+                return False
+    return True
+
+
+def _compile_xpath_selector(expr: str, namespaces: dict[str, str], reference: str):
+    try:
+        return elementpath.Selector(expr, namespaces=namespaces, parser=XPath3Parser)
+    except (elementpath.ElementPathError, SyntaxError, TypeError) as exc:
+        raise ValueError(
+            f"Invalid XML XPath reference {reference!r}: {exc}"
+        ) from exc
+
+
+def _prepare_xml_reference(
+    reference: str, namespaces: dict[str, str]
+) -> tuple[str, str | None, str | None, Any]:
+    """
+    Pre-parse an XML XPath reference once and choose its evaluator up front:
+
+    - ``('attr', None, qualified_attr, None)``: direct attribute on the context element.
+    - ``('findall', element_expr, qualified_attr_or_None, None)``: simple ElementTree
+      relative path (including legacy non-slash ``country@name`` shorthand).
+    - ``('selector', None, None, selector)``: full XPath 3.0 ``elementpath.Selector``
+      for predicates (including ``@`` inside ``[...]``), functions, axes, comments,
+      wildcards, absolute paths, and descendant paths.
+    """
+    expr = reference.strip()
+    if not expr:
+        raise ValueError(
+            f"Invalid XML XPath reference {reference!r}: reference must not be empty."
+        )
+
+    top_level_ats = _scan_top_level_at(expr, reference)
+
+    if len(top_level_ats) == 0:
+        if _is_simple_et_path(expr, namespaces):
+            return ("findall", expr, None, None)
+        return ("selector", None, None, _compile_xpath_selector(expr, namespaces, reference))
+
+    if len(top_level_ats) == 1:
+        at_idx = top_level_ats[0]
+        before = expr[:at_idx]
+        after = expr[at_idx + 1:]
+
+        if _XML_QNAME_RE.match(after):
+            qualified_attr = _qualified_attribute(after, namespaces, reference)
+            if before in ("", ".", "./"):
+                return ("attr", None, qualified_attr, None)
+            if not before.endswith("//"):
+                cand_elem = before[:-1] if before.endswith("/") else before
+                if _is_simple_et_path(cand_elem, namespaces):
+                    return ("findall", cand_elem, qualified_attr, None)
+            xpath_expr = expr
+            if (
+                before
+                and not before.endswith("/")
+                and (before.endswith("]") or _LEGACY_STEP_SUFFIX_RE.search(before))
+            ):
+                # Legacy morph-kgc non-slash shorthand with a complex step,
+                # e.g. `.//meta[@property='og:image']@content` or `.//meta@content`.
+                xpath_expr = f"{before}/@{after}"
+            return (
+                "selector",
+                None,
+                None,
+                _compile_xpath_selector(xpath_expr, namespaces, reference),
+            )
+
+    return ("selector", None, None, _compile_xpath_selector(expr, namespaces, reference))
+
+
 def _parse_xml_file(xml_file, iterator, references, declared_namespaces=None, record_column=None):
 
     # Collect namespaces from XML document
@@ -742,37 +916,39 @@ def _parse_xml_file(xml_file, iterator, references, declared_namespaces=None, re
     xml_root = parsed.getroot()
     xpath_result = elementpath.iter_select(xml_root, iterator, namespaces=namespaces, parser=XPath3Parser)
 
+    # Pre-parse and validate XML references once before iterating over records.
+    parsed_references = [
+        (orig_reference, *_prepare_xml_reference(orig_reference, namespaces))
+        for orig_reference in references
+    ]
+
     # we need to retrieve both ELEMENTS and ATTRIBUTES in the XML
     data_records = []
     for position, e in enumerate(xpath_result):
         data_record = []
-        for reference in references:
+        for orig_reference, mode, element_expr, attribute, selector in parsed_references:
             data_value = []
-            reference = reference.replace('/@', '@')  # deals with `route/stop/@id`
 
-            if reference.startswith('@'):
-                element = None
-                attribute = reference[1:]  # do not use the starting @ from the attribute
-            elif '@' in reference:
-                element = reference.split('@')[0]
-                attribute = reference.split('@')[1]
-            else:
-                element = reference
-                attribute = None
-            if attribute:
-                # a prefixed attribute (@x:id) is looked up in its namespace
-                attribute = _qualified_attribute(attribute, namespaces, reference)
-
-            if element:
-                for r in e.findall(element, namespaces=namespaces):
-                    if attribute:
-                        data_value.append(r.get(attribute))
-                    else:
-                        data_value.append(r.text)
-            else:
+            if mode == "attr":
                 # A record without the attribute has no value for it, as one
-                # whose element lacks it (r.get above): no triple for the rule.
+                # whose element lacks it (r.get below): no triple for the rule.
                 data_value.append(e.get(attribute))
+            elif mode == "findall":
+                for r in e.findall(element_expr, namespaces=namespaces):
+                    data_value.append(r.get(attribute) if attribute is not None else r.text)
+            else:
+                try:
+                    for r in selector.iter_select(xml_root, item=e):
+                        if isinstance(r, et.Element):
+                            data_value.append(r.text)
+                        elif r is None:
+                            data_value.append(None)
+                        else:
+                            data_value.append(str(r))
+                except (elementpath.ElementPathError, SyntaxError, TypeError) as exc:
+                    raise ValueError(
+                        f"Invalid XML XPath reference {orig_reference!r}: {exc}"
+                    ) from exc
             data_record.append(data_value)
         if record_column is not None:
             # the position of the record among those the iterator selects
