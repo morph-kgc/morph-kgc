@@ -40,11 +40,13 @@ def _preprocess(
         db_url = config.get_db_url(rule.logical_source.config_section_name)
         if db_url.lower().startswith(ORACLE.lower()):
             data = normalize_oracle_identifier_casing(data, references)
+    # The records where a value is missing (None, NaN, NA, NaT) are left out before
+    # the values become strings: na_values and rml:null list strings of the source.
+    data = data.dropna(axis=0, how='any', subset=[ref for ref in references if ref not in null_tolerant])
     null_tolerant = [column for column in data.columns if column in null_tolerant]
     missing = data[null_tolerant].isna().to_numpy() if null_tolerant else None
-    # Every value as a string, a missing one (None, NaN, NA, NaT) as 'nan', which
-    # the default na_values removes. DataFrame.map would turn a nullable integer
-    # column holding a missing value into floats, writing 10 as '10.0'.
+    # Every value as a string. DataFrame.map would turn a nullable integer column
+    # holding a missing value into floats, writing 10 as '10.0'.
     data = data.astype(object).where(data.notna(), float('nan')).map(str)
     # The references only a null test reads (rml-fn:isNull, rml-fn:isNotNull)
     # keep their records: a missing value, an na_values one or an rml:null one
