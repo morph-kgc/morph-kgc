@@ -84,6 +84,18 @@ def record_blank_nodes(records: pd.Series, key: str) -> pd.Series:
 _ECHAR_ESCAPES = {"\t": "\\t", "\b": "\\b", "\f": "\\f"}
 
 
+def _integer_lexical_form(value) -> str:
+    """
+    The xsd:integer lexical form of *value*. An integer is converted as it is,
+    since a float only holds integers up to 2^53 exactly; other notations of a
+    number ('10.0', '1e3') go through a float and lose their fractional part.
+    """
+    try:
+        return str(int(value))
+    except ValueError:
+        return str(int(float(value)))
+
+
 def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
     """
     The values of a literal escaped for N-Quads: the escapes every quoted
@@ -97,7 +109,7 @@ def _escape_literal(series: pd.Series, datatype: str, config) -> pd.Series:
     elif datatype == XSD_DATETIME:
         series = series.str.replace(" ", "T", regex=False)
     elif datatype == XSD_INTEGER:
-        series = series.astype(float).astype(int).astype(str)
+        series = series.map(_integer_lexical_form).astype(str)
     series = (
         series
         .str.replace("\\", "\\\\", regex=False)
