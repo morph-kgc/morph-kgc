@@ -254,6 +254,8 @@ def test_undeclared_attribute_prefix_preserves_original_reference(ref):
         (".//meta[]", r"Invalid XML XPath reference '\.//meta\[\]'"),
         ("zz:missing", r"prefix 'zz' is not declared"),
         ("1 idiv 0", r"Invalid XML XPath reference '1 idiv 0'"),
+        ("meta\n@name", r"Invalid XML XPath reference"),
+        ("(" * 1500 + "meta" + ")" * 1500, r"Invalid XML XPath reference"),
     ],
 )
 def test_malformed_and_runtime_error_xml_references_raise_value_error(bad_ref, pattern):

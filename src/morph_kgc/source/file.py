@@ -727,11 +727,11 @@ def _qualified_attribute(attribute: str, namespaces: dict[str, str], reference: 
 
 # XML QName and simple ElementTree relative path patterns (no predicates,
 # functions, axes, comments, wildcards, unions, or leading slashes).
-_XML_QNAME_RE = re.compile(r"^(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*$")
+_XML_QNAME_RE = re.compile(r"^(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*\Z")
 _SIMPLE_ET_PATH_RE = re.compile(
-    r"^(?:\./)?(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*(?:/(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*)*$"
+    r"^(?:\./)?(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*(?:/(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*)*\Z"
 )
-_LEGACY_STEP_SUFFIX_RE = re.compile(r"(?:/|//)(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*$")
+_LEGACY_STEP_SUFFIX_RE = re.compile(r"(?:/|//)(?:[^\W\d][\w.-]*:)?[^\W\d][\w.-]*\Z")
 
 
 def _scan_top_level_at(expr: str, reference: str) -> list[int]:
@@ -835,7 +835,13 @@ def _is_simple_et_path(path: str, namespaces: dict[str, str]) -> bool:
 def _compile_xpath_selector(expr: str, namespaces: dict[str, str], reference: str):
     try:
         return elementpath.Selector(expr, namespaces=namespaces, parser=XPath3Parser)
-    except (elementpath.ElementPathError, SyntaxError, TypeError) as exc:
+    except (
+        elementpath.ElementPathError,
+        SyntaxError,
+        TypeError,
+        RecursionError,
+        OverflowError,
+    ) as exc:
         raise ValueError(
             f"Invalid XML XPath reference {reference!r}: {exc}"
         ) from exc
@@ -945,7 +951,13 @@ def _parse_xml_file(xml_file, iterator, references, declared_namespaces=None, re
                             data_value.append(None)
                         else:
                             data_value.append(str(r))
-                except (elementpath.ElementPathError, SyntaxError, TypeError) as exc:
+                except (
+                    elementpath.ElementPathError,
+                    SyntaxError,
+                    TypeError,
+                    RecursionError,
+                    OverflowError,
+                ) as exc:
                     raise ValueError(
                         f"Invalid XML XPath reference {orig_reference!r}: {exc}"
                     ) from exc
