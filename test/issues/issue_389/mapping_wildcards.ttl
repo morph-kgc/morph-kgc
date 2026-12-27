@@ -1,0 +1,29 @@
+@prefix ex: <http://example.com/> .
+@prefix rml: <http://w3id.org/rml/> .
+
+<http://example.com/base/FilmMapping> a rml:TriplesMap;
+  rml:logicalSource [ a rml:LogicalSource;
+      rml:iterator "$.films[*]";
+      rml:referenceFormulation rml:JSONPath;
+      rml:source [ a rml:RelativePathSource;
+          rml:root rml:MappingDirectory;
+          rml:path "films.json"
+        ]
+    ];
+  rml:subjectMap [ rml:template "http://example.com/film/{id}" ];
+  rml:predicateObjectMap [
+      rml:predicate ex:year;
+      rml:objectMap [ rml:reference "$.years[*]" ]
+    ], [
+      rml:predicate ex:crew;
+      rml:objectMap [
+          rml:template "{crew[*].name}, {crew[*].role}";
+          rml:termType rml:Literal
+        ]
+    ], [
+      rml:predicate ex:city;
+      rml:objectMap [ rml:reference "prizes[*].juries[*].city" ]
+    ], [
+      rml:predicate ex:note;
+      rml:objectMap [ rml:reference "$['notes[*]']" ]
+    ] .

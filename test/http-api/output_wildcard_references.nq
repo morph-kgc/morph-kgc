@@ -1,0 +1,5 @@
+<http://example.com/serie/EPA1> <http://example.com/age> "Total" .
+<http://example.com/serie/EPA1> <http://example.com/age> "Hombres" .
+<http://example.com/serie/EPA2> <http://example.com/age> "Mujeres" .
+<http://example.com/serie/EPA3> <http://example.com/age> "De 16 a 19" .
+<http://example.com/serie/EPA3> <http://example.com/age> "De 20 a 24" .

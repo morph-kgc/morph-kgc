@@ -1,0 +1,12 @@
+{
+  "films": [
+    {
+      "id": 1,
+      "years": [1927, 1931],
+      "crew": [{"name": "Ann", "role": "actor"}, {"name": "Bob", "role": "writer"}],
+      "prizes": [{"juries": [{"city": "Cannes"}, {"city": "Berlin"}]}, {"juries": [{"city": "Venice"}]}],
+      "notes[*]": "field with a wildcard in its name"
+    },
+    {"id": 2, "years": [], "crew": [{"name": "Eve", "role": "actor"}], "prizes": []}
+  ]
+}

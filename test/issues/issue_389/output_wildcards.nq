@@ -1,0 +1,9 @@
+<http://example.com/film/1> <http://example.com/year> "1927"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/film/1> <http://example.com/year> "1931"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/film/1> <http://example.com/crew> "Ann, actor" .
+<http://example.com/film/1> <http://example.com/crew> "Bob, writer" .
+<http://example.com/film/2> <http://example.com/crew> "Eve, actor" .
+<http://example.com/film/1> <http://example.com/city> "Cannes" .
+<http://example.com/film/1> <http://example.com/city> "Berlin" .
+<http://example.com/film/1> <http://example.com/city> "Venice" .
+<http://example.com/film/1> <http://example.com/note> "field with a wildcard in its name" .

@@ -21,7 +21,8 @@ from typing import Any
 import pandas as pd
 from ..http import fetch
 from .file import (
-    explode_filter_references, is_filter_reference, json_object_kept, keep_missing_fields, select_json_objects,
+    alias_json_root_references, explode_filter_references, is_filter_reference,
+    json_object_kept, keep_missing_fields, select_json_objects, strip_json_root,
 )
 
 
@@ -150,17 +151,19 @@ def _fetch_http_api(
 
     filter_references = [reference for reference in references if is_filter_reference(reference)]
     plain_references = [reference for reference in references if not is_filter_reference(reference)]
+    stripped_references = [strip_json_root(reference) for reference in plain_references]
 
     # select only the top level objects of the references to reduce intermediate results (THIS IS NOT STRICTLY NECESSARY)
-    projections = [reference.split('.')[0] for reference in plain_references]
+    projections = [reference.split('.')[0] for reference in stripped_references]
     # normalize and remove nulls
     json_df = pd.json_normalize([
         json_object
         for json_object in select_json_objects(
             json_data, rml_rule.logical_source.iterator, projections, filter_references
         )
-        if json_object_kept(json_object, plain_references, keep_missing_fields(plain_references, keep_missing))
+        if json_object_kept(json_object, stripped_references, keep_missing_fields(plain_references, keep_missing))
     ])
+    json_df = alias_json_root_references(json_df, plain_references)
 
     # add columns with null values for those references in the mapping rule that are not present in the data file
     missing_references_in_df = list(set(references).difference(set(json_df.columns)))

@@ -1,0 +1,18 @@
+@prefix ex: <http://example.com/> .
+@prefix rml: <http://w3id.org/rml/> .
+@prefix sd: <https://w3id.org/okn/o/sd#> .
+
+<http://example.com/base/FilmMapping> a rml:TriplesMap;
+  rml:logicalSource [
+      rml:iterator "$.films[*]";
+      rml:referenceFormulation rml:Dictionary;
+      rml:source [ a sd:DatasetSpecification;
+          sd:name "films";
+          sd:hasDataTransformation [ sd:hasSourceCode [ sd:programmingLanguage "Python3.9" ] ]
+        ]
+    ];
+  rml:subjectMap [ rml:template "http://example.com/film/{id}" ];
+  rml:predicateObjectMap [
+      rml:predicate ex:year;
+      rml:objectMap [ rml:reference "years[*]" ]
+    ] .

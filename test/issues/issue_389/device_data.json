@@ -1,0 +1,23 @@
+{
+  "hits": [
+    {
+      "id": "a5dqc-z6952",
+      "metadata": {
+        "name": "Aidan's Microscope",
+        "description": "Good for looking at small things",
+        "owner": [
+          {
+            "owner_name": "Aidan MS",
+            "owner_contact": "aidan@example.com",
+            "owner_identifier": "111"
+          },
+          {
+            "owner_name": "Michal T",
+            "owner_contact": "michal@example.com",
+            "owner_identifier": "222"
+          }
+        ]
+      }
+    }
+  ]
+}
