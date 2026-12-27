@@ -1,0 +1,4 @@
+<http://www.example.com/a5dqc-z6952> <http://schema.org/name> "Aidan's Microscope" .
+<http://www.example.com/a5dqc-z6952> <http://schema.org/description> "Good for looking at small things" .
+<http://www.example.com/a5dqc-z6952> <http://schema.org/owner> <http://www.example.com/111> .
+<http://www.example.com/a5dqc-z6952> <http://schema.org/owner> <http://www.example.com/222> .

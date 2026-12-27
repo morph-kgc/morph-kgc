@@ -225,3 +225,17 @@ def test_http_api_filter_references(tmp_path):
     expected = Dataset()
     expected.parse(os.path.join(TEST_DIR, 'output_filter_references.nq'))
     assert_isomorphic(expected, g_morph)
+
+
+def test_http_api_wildcard_references(tmp_path):
+    """The `[*]` of an array in a reference gives one value for each element of the array."""
+    mapping_path = tmp_path / 'mapping.ttl'
+    template = SERIES_MAPPING_TEMPLATE.replace('MetaData[?(@.Variable.Id==357)].Nombre', '$.MetaData[*].Nombre')
+    assert template != SERIES_MAPPING_TEMPLATE
+    with ApiServer() as server:
+        mapping_path.write_text(template.format(url=server.url_of('/series'), token=TOKEN))
+        g_morph = morph_kgc.materialize(config(str(mapping_path), 'number_of_processes=1'))
+
+    expected = Dataset()
+    expected.parse(os.path.join(TEST_DIR, 'output_wildcard_references.nq'))
+    assert_isomorphic(expected, g_morph)

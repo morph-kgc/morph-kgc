@@ -1,0 +1,12 @@
+prefixes:
+  ex: http://www.example.com/
+
+mappings:
+  Instrument:
+    sources:
+      - ["test/issues/issue_389/device_data.json~jsonpath", "$.hits[*]"]
+    s: ex:$(id)
+    po:
+      - [schema:name, $(metadata.name)]
+      - [schema:description, $(metadata.description)]
+      - [schema:owner, "ex:$(metadata.owner[*].owner_identifier)~iri"]

@@ -472,6 +472,8 @@ def _read_ods(rml_rule, references: list[str]) -> pd.DataFrame:
 
 
 _JSON_ROOT_BRACKET = re.compile(r"""^\$\[(['"])(.+)\1\]$""")
+# the wildcard of an array, after the name of its field: owner[*]
+_JSON_ARRAY_WILDCARD = re.compile(r"(?<=[^.])\[\*\]")
 
 
 def strip_json_root(reference: str) -> str:
@@ -479,17 +481,18 @@ def strip_json_root(reference: str) -> str:
     Removes the leading `$.` of a JSONPath reference, or its bracket notation (`$['name']`).
     References are evaluated relative to the iterator, so `$.name`, `$['name']` and `name`
     select the same field (RML-Core writes references as `$.name`, and `$['Country Code']` for
-    a field name with a space).
+    a field name with a space). The `[*]` of an array is removed too: arrays are always
+    flattened, so `owner[*].name` and `owner.name` select the same values.
     """
-    if reference.startswith('$.'):
-        return reference[2:]
     # the bracket notation of a field: $['Country Code'] or $["Country Code"]
     bracket = _JSON_ROOT_BRACKET.match(reference)
-    return bracket.group(2) if bracket else reference
+    if bracket:
+        return bracket.group(2)
+    return _JSON_ARRAY_WILDCARD.sub('', reference.removeprefix('$.'))
 
 
 def alias_json_root_references(json_df: pd.DataFrame, references: list[str]) -> pd.DataFrame:
-    """Adds a column for every `$.`-prefixed reference, copied from the column of the stripped reference."""
+    """Adds a column for every reference with a `$.` or a `[*]`, copied from the column of the stripped reference."""
     for reference in references:
         stripped_reference = strip_json_root(reference)
         if stripped_reference != reference and stripped_reference in json_df.columns:
